@@ -1,0 +1,121 @@
+#include "aq.h"
+#include "GraphicsDevice.h"
+#include "RenderContext.h"
+#include "Rendering/RenderTargetHandle.h"
+
+
+namespace aq
+{
+	namespace graphics
+	{
+		GraphicsDevice* GraphicsDevice::instance_ = nullptr;
+
+
+		GraphicsDevice::GraphicsDevice(std::unique_ptr<IGraphicsDeviceImpl> impl)
+			: impl_(std::move(impl))
+		{
+		}
+
+
+		GraphicsDevice::~GraphicsDevice()
+		{
+		}
+
+
+		bool GraphicsDevice::Initialize(NativeWindowHandle window, uint32_t width, uint32_t height)
+		{
+			return impl_->Initialize(window, width, height);
+		}
+
+
+		void GraphicsDevice::Finalize()
+		{
+			impl_->Finalize();
+		}
+
+
+		void GraphicsDevice::SetupRenderContext(RenderContext& outContext)
+		{
+			impl_->SetupRenderContext(outContext);
+		}
+
+
+		uint32_t GraphicsDevice::GetMainRenderTargetCount() const
+		{
+			return impl_->GetMainRenderTargetCount();
+		}
+
+
+		IRenderTarget& GraphicsDevice::GetMainRenderTarget(uint32_t index)
+		{
+			return impl_->GetMainRenderTarget(index);
+		}
+
+
+		IRenderTarget* GraphicsDevice::GetRenderTarget(rendering::RenderTargetHandle handle)
+		{
+			if (!handle.IsValid()) return nullptr;
+			return impl_->GetRenderTarget(handle.index);
+		}
+
+
+		rendering::RenderTargetHandle GraphicsDevice::CreateOffscreenRenderTarget(uint32_t width, uint32_t height)
+		{
+			return rendering::RenderTargetHandle{ impl_->CreateOffscreenRenderTarget(width, height) };
+		}
+
+
+		void GraphicsDevice::Present()
+		{
+			impl_->Present();
+		}
+
+
+		void GraphicsDevice::CopyToBackBuffer(IRenderTarget& src)
+		{
+			impl_->CopyToBackBuffer(src);
+		}
+
+
+		void GraphicsDevice::SetupDefaultRenderState(RenderContext& context)
+		{
+			impl_->SetupDefaultRenderState(context);
+		}
+
+
+		std::unique_ptr<IVertexBuffer> GraphicsDevice::CreateVertexBuffer(uint32_t vertexNum, uint32_t stride, const void* data)
+		{
+			return impl_->CreateVertexBuffer(vertexNum, stride, data);
+		}
+
+		std::unique_ptr<IIndexBuffer> GraphicsDevice::CreateIndexBuffer(uint32_t indexNum, const void* data)
+		{
+			return impl_->CreateIndexBuffer(indexNum, data);
+		}
+
+		std::unique_ptr<IConstantBuffer> GraphicsDevice::CreateConstantBuffer(const void* data, uint32_t size)
+		{
+			return impl_->CreateConstantBuffer(data, size);
+		}
+
+		std::unique_ptr<IShader> GraphicsDevice::CreateShader(const char* filePath, const char* entryFunc, IShader::ShaderType type)
+		{
+			return impl_->CreateShader(filePath, entryFunc, type);
+		}
+
+		std::unique_ptr<ISamplerState> GraphicsDevice::CreateSamplerState(const SamplerDesc& desc)
+		{
+			return impl_->CreateSamplerState(desc);
+		}
+
+		std::unique_ptr<IShaderResourceView> GraphicsDevice::CreateTexture2D(const Texture2DDesc& desc, const ImageData& data)
+		{
+			return impl_->CreateTexture2D(desc, data);
+		}
+
+		std::unique_ptr<IDepthMap> GraphicsDevice::CreateDepthMap(uint32_t width, uint32_t height)
+		{
+			return impl_->CreateDepthMap(width, height);
+		}
+	}
+}

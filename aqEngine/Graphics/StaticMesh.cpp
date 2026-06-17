@@ -1,0 +1,211 @@
+#include "aq.h"
+#include "StaticMesh.h"
+#include "GraphicsDevice.h"
+
+
+namespace aq
+{
+	namespace graphics
+	{
+		namespace
+		{
+			struct ShaderInformation
+			{
+				const char* vsFilePath;
+				const char* vsFuncName;
+				const char* psFilePath;
+				const char* psFuncName;
+			};
+			ShaderInformation shaderInformations[] = {
+				{ "Assets/Shader/Model.fx",      "VSMain", "Assets/Shader/Model.fx",      "PSMain" },
+				{ "Assets/Shader/SimpleBox.fx",  "VSMain", "Assets/Shader/SimpleBox.fx",  "PSMain" },
+				{ "Assets/Shader/ModelLit.fx",   "VSMain", "Assets/Shader/ModelLit.fx",   "PSMain" },
+				{ "Assets/Shader/TerrainLit.fx", "VSMain", "Assets/Shader/TerrainLit.fx", "PSMain" },
+			};
+		}
+
+
+		StaticMesh::StaticMesh()
+			: indicesSize_(0)
+			, worldMatrix_(math::Matrix4x4::Identity)
+			, localMatrix_(math::Matrix4x4::Identity)
+			, isInitialized_(false)
+		{
+		}
+
+
+		StaticMesh::~StaticMesh()
+		{
+		}
+
+
+		void StaticMesh::Initialize(aq::res::RefMeshResource meshResource,
+		                            aq::res::RefGPUResource  albedoResource,
+		                            const ShaderType             shaderType)
+		{
+			meshResource_ = meshResource;
+			gpuResources_[static_cast<uint32_t>(rendering::TextureSlot::Albedo)] = albedoResource;
+			isInitialized_ = false;
+
+			if (!meshResource_ || meshResource_->GetVerticsSize() == 0 || meshResource_->GetIndicesSize() == 0) {
+				return;
+			}
+
+			vertexBuffer_ = GraphicsDevice::Get().CreateVertexBuffer(
+				meshResource_->GetVerticsSize(),
+				sizeof(aq::graphics::VertexData),
+				meshResource_->GetVertics()->data()
+			);
+			indexBuffer_ = GraphicsDevice::Get().CreateIndexBuffer(
+				meshResource_->GetIndicesSize(),
+				meshResource_->GetIndices()->data()
+			);
+			indicesSize_ = meshResource_->GetIndicesSize();
+
+			Initialize(shaderType);
+		}
+
+
+		void StaticMesh::Initialize(const void* vertexBuffer, const uint32_t vertexNum,
+		                            const void* indexBuffer,  const uint32_t indexNum,
+		                            const ShaderType shaderType)
+		{
+			isInitialized_ = false;
+			if (!vertexBuffer || vertexNum == 0 || !indexBuffer || indexNum == 0) {
+				return;
+			}
+
+			vertexBuffer_ = GraphicsDevice::Get().CreateVertexBuffer(vertexNum, sizeof(aq::graphics::VertexData), vertexBuffer);
+			indexBuffer_  = GraphicsDevice::Get().CreateIndexBuffer(indexNum, indexBuffer);
+			indicesSize_  = indexNum;
+
+			Initialize(shaderType);
+		}
+
+
+		void StaticMesh::Initialize(const ShaderType shaderType)
+		{
+			shaderType_ = shaderType;
+			const ShaderInformation& info = shaderInformations[static_cast<uint8_t>(shaderType)];
+			vsShaderResource_ = aq::res::ResourceManager::Get().LoadShader(info.vsFilePath, info.vsFuncName, IShader::ShaderType::VS);
+			psShaderResource_ = aq::res::ResourceManager::Get().LoadShader(info.psFilePath, info.psFuncName, IShader::ShaderType::PS);
+
+			const bool hasAlbedo = gpuResources_[static_cast<uint32_t>(rendering::TextureSlot::Albedo)] != nullptr;
+			if (hasAlbedo)
+			{
+				SamplerDesc samplerDesc;
+				samplerDesc.filter   = FilterMode::MinMagMipLinear;
+				samplerDesc.addressU = AddressMode::Clamp;
+				samplerDesc.addressV = AddressMode::Clamp;
+				samplerDesc.addressW = AddressMode::Clamp;
+				samplerState_ = GraphicsDevice::Get().CreateSamplerState(samplerDesc);
+			}
+
+			isInitialized_ = vertexBuffer_ && indexBuffer_;
+		}
+
+
+		void StaticMesh::SetLocalMatrix(const math::Matrix4x4& localMatrix)
+		{
+			localMatrix_ = localMatrix;
+		}
+
+
+		void StaticMesh::Update(const math::Vector3& translation, const math::Quaternion& rotation, const math::Vector3& scale)
+		{
+			math::Matrix4x4 scaleMatrix, rotationMatrix, translationMatrix, localScaleMatrix, localRotationMatrix;
+			scaleMatrix.MakeScaling(scale);
+			rotationMatrix.MakeRotationFromQuaternion(rotation);
+			translationMatrix.MakeTranslation(translation);
+			localScaleMatrix.Mull(localMatrix_, scaleMatrix);
+			localRotationMatrix.Mull(localScaleMatrix, rotationMatrix);
+			worldMatrix_.Mull(localRotationMatrix, translationMatrix);
+		}
+
+
+		void StaticMesh::SetTexture(rendering::TextureSlot slot, aq::res::RefGPUResource resource)
+		{
+			const uint32_t idx = static_cast<uint32_t>(slot);
+			gpuResources_[idx] = resource;
+
+			// Normal/Specular/Emissive フラグを自動更新
+			MaterialFlags flag = MatFlag_HasNormal;
+			switch (slot)
+			{
+			case rendering::TextureSlot::Normal:   flag = MatFlag_HasNormal;   break;
+			case rendering::TextureSlot::Specular: flag = MatFlag_HasSpecular; break;
+			case rendering::TextureSlot::Emissive: flag = MatFlag_HasEmissive; break;
+			default: return;
+			}
+			SetMaterialFlag(flag, resource != nullptr);
+		}
+
+
+		bool StaticMesh::FillRenderItem(rendering::RenderItem& item) const
+		{
+			if (!isInitialized_)                                       return false;
+			if (!vsShaderResource_ || !psShaderResource_)              return false;
+			if (!vsShaderResource_->IsCompleted() ||
+			    !psShaderResource_->IsCompleted())                     return false;
+
+			IShader* vs = vsShaderResource_->GetShader();
+			IShader* ps = psShaderResource_->GetShader();
+			if (!vs || !ps)                                            return false;
+
+			item.vertexBuffer = vertexBuffer_;
+			item.indexBuffer  = indexBuffer_;
+			item.samplerState = samplerState_;
+
+			// Aliasing constructor: keeps the ResourceBase alive while the stored
+			// pointer addresses the API object inside it.
+			item.vs = std::shared_ptr<IShader>(vsShaderResource_, vs);
+			item.ps = std::shared_ptr<IShader>(psShaderResource_, ps);
+
+			// テクスチャ t0-t3
+			constexpr uint32_t kCount = static_cast<uint32_t>(rendering::TextureSlot::Count);
+			for (uint32_t i = 0; i < kCount; ++i)
+			{
+				const auto& gpuRes = gpuResources_[i];
+				if (gpuRes)
+				{
+					IShaderResourceView* srv = gpuRes->GetShaderResourceView();
+					item.textures[i] = srv
+						? std::shared_ptr<IShaderResourceView>(gpuRes, srv)
+						: nullptr;
+				}
+				else
+				{
+					item.textures[i] = nullptr;
+				}
+			}
+
+			item.indexCount    = indicesSize_;
+			item.worldMatrix   = worldMatrix_;
+			item.layer         = 0;
+			item.materialCB    = materialCB_;
+			item.castShadow    = castShadow_;
+			item.receiveShadow = receiveShadow_;
+
+			// TerrainLit は splat あり/なし問わず t1 (layer0/grass) を必ず sample するため、
+			// t1 が未ロードなら描画をスキップする。HasSplatMap の有無に依存しない。
+			if (shaderType_ == ShaderType::TerrainLit)
+			{
+				if (!item.textures[static_cast<uint32_t>(rendering::TextureSlot::Normal)])
+					return false;
+			}
+
+			// HasSplatMap が要求されている場合: t0/t2/t3 のいずれかが未ロードなら
+			// フラグを draw item だけ落として grass 単色で安全描画。
+			// materialCB_ 本体は変更せず、次フレームに SRV が揃えば自動的に復活する。
+			if (materialCB_.flags & static_cast<uint32_t>(MatFlag_HasSplatMap))
+			{
+				const bool t0 = item.textures[static_cast<uint32_t>(rendering::TextureSlot::Albedo)]   != nullptr;
+				const bool t2 = item.textures[static_cast<uint32_t>(rendering::TextureSlot::Specular)] != nullptr;
+				const bool t3 = item.textures[static_cast<uint32_t>(rendering::TextureSlot::Emissive)] != nullptr;
+				if (!t0 || !t2 || !t3)
+					item.materialCB.flags &= ~static_cast<uint32_t>(MatFlag_HasSplatMap);
+			}
+			return true;
+		}
+	}
+}
