@@ -12,6 +12,7 @@
 #  T16 (a) シーンビューの数学(E11a。全構成)は aqEngine の Math/Bounds.h と Graphics/Camera だけを使う(追加のソースは無い)。
 #  T16 (c) ギズモ(E11c。Debug のみ)は Editor の GizmoMath.h と Commands/CompositeCommand.cpp を直接コンパイルして試す。
 #  T17 (a) override の編集(E12a。Debug のみ)は Editor の OverrideEdit.cpp と Commands/OverrideCommands.cpp を直接コンパイルして試す。
+#  T17 (c) Prefab への適用(E12c。Debug のみ)は Editor の PrefabApply.cpp を直接コンパイルして試す。
 #  設計書 エディタ全体設計.md 6.4 節「5. 検査ツール」(E6a / E6b)、7.8 節「9. 検査ツールの追加」(E4a)。
 #
 #  CMake 専用。vcxproj は用意していない(使い方は README.md)。
@@ -47,6 +48,11 @@ target_sources(ReflectionTest PRIVATE
 target_sources(ReflectionTest PRIVATE
 	"$<$<CONFIG:Debug>:${CMAKE_SOURCE_DIR}/Editor/OverrideEdit.cpp>"
 	"$<$<CONFIG:Debug>:${CMAKE_SOURCE_DIR}/Editor/Commands/OverrideCommands.cpp>")
+
+# T17 (c) Prefab への適用は Editor の PrefabApply をそのままコンパイルして使う。LevelEditModel(Debug だけ)を使うので Debug のときだけ足す
+# (T15 (b) で足した PrefabAuthoring.cpp の IsAbsoluteReference も使う)。
+target_sources(ReflectionTest PRIVATE
+	"$<$<CONFIG:Debug>:${CMAKE_SOURCE_DIR}/Editor/PrefabApply.cpp>")
 
 # ComponentRegistry とコンポーネントの実体はすべて aqEngine にあるので、aqEngine ごとリンクする。
 target_link_libraries(ReflectionTest PRIVATE aqEngine)

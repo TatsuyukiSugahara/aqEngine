@@ -80,6 +80,9 @@ namespace editor
 		FileRequest fileRequest_     = FileRequest::None;
 		std::string fileRequestPath_;
 
+		/** 次のフレームの先頭で Prefab へ適用する参照ノード(0 = 要求なし。エディタ E12c。同じフレームに複数来たら最後のもの) */
+		uint32_t applyPrefabNodeId_ = 0;
+
 		/** 選択中のノード ID(0 = 選択なし) */
 		uint32_t selectedId_ = 0;
 
@@ -129,6 +132,13 @@ namespace editor
 		void RequestSave();
 		/** path へ保存し、以後のパスにする */
 		void RequestSaveAs(const std::string& path);
+
+		/**
+		 * nodeId の参照ノードの根のコンポーネントの override を、参照先の Prefab のファイルへ書く(エディタ E12c の Apply to Prefab)。
+		 * Edit のときだけ受け付ける。実行は次のフレームの先頭の ApplyPending(取り消し・やり直しの後、ファイル操作の前)。
+		 * ファイルの書き換えは取り消せないので、成功したら履歴を消す(dirty になる)
+		 */
+		void RequestApplyPrefab(const uint32_t nodeId);
 
 		/**
 		 * 積んだコマンドを順に実行し、取り消し・やり直しとファイル操作を行い、必要ならプレビューを置き換える。
@@ -194,6 +204,9 @@ namespace editor
 
 		/** ファイル操作を行う。プレビューを置き換えるべきなら true */
 		bool ApplyFileRequest(aq::level::LevelEditModel& model);
+
+		/** Prefab への適用の要求を行う。適用してモデルが変わったら true(失敗はステータスに出す) */
+		bool ApplyPrefabRequest(aq::level::LevelEditModel& model);
 
 		/** プレビューが置き換わって生成されたら、エンティティ数と親子の木をログへ 1 回出す */
 		void LogPreviewIfSpawned(const aq::level::LevelEditModel& model);
