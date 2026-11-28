@@ -229,6 +229,38 @@ namespace aq
 
 
 		public:
+			/**
+			 * 参照ノードの override の JSON の操作（エディタ E12a）。
+			 * エディタは参照ノードへの操作をすべて「override の JSON を変換して丸ごと差し替える」形で行う
+			 * （付け替えの状態をモデルの中に持たないので、取り消しは操作の前の JSON を戻すだけになる）。
+			 */
+
+			/**
+			 * 参照ノードの今の override（PrefabNodeToJson(node) の overrides。無ければ空のオブジェクト）を out へ返す。
+			 * 参照ノードでなければ false
+			 */
+			bool GetReferenceOverrides(uint32_t id, util::JsonValue& out) const;
+
+			/**
+			 * 参照ノードの override の状態を、{ name, prefab, overrides } を PrefabNodeFromJson で読み直した結果に置き換える
+			 * （overridesRaw・override 用の components・removedComponents を入れ替え、付け替えの印は外れる）。
+			 * editId・name・prefabRef は変えない（overrides.name があっても名前はこのノードの名前のまま。
+			 * 書き出しでは overrides.name はノードの名前で書かれる）。
+			 * 参照ノードでない・overrides がオブジェクトでなければ false で、モデルは変えない
+			 */
+			bool SetReferenceOverrides(uint32_t id, const util::JsonValue& overrides);
+
+			/**
+			 * 参照ノードの override を当てる前の解決結果（{ name, prefab } だけを PrefabSerializer::FromJson で解決した根のノード。
+			 * { name, components, children } の canonical な JSON）を outNode へ返す。参照先がさらに参照を持つときは、
+			 * その中の override は当たった後のもの（= その Prefab が差し出す姿）。
+			 * 参照ノードでない・直接の参照先のファイルを読めないときは false（error に理由）。
+			 * ファイルを読むので、毎フレームは呼ばない
+			 */
+			bool ResolveReferenceBase(uint32_t id, util::JsonValue& outNode, std::string* error = nullptr) const;
+
+
+		public:
 			/** 完了待ち・Flush・前回プレビューのアンロード・Flush・登録の解除を行う（新しいプレビューは作らない） */
 			void ReleasePreview();
 

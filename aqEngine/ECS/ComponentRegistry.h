@@ -17,6 +17,7 @@ namespace aq
 	{
 #ifdef AQ_DEBUG_IMGUI
 		struct FieldEditEvent;   // ImGuiEditEventVisitor.h
+		struct FieldItemRect;    // ImGuiEditEventVisitor.h
 #endif
 
 
@@ -52,7 +53,8 @@ namespace aq
 #ifdef AQ_DEBUG_IMGUI
 			// 編集用の写し（void*）に ImGuiEditEventVisitor を回し、このフレームの編集イベントを末尾に足す。
 			// 写しだけを書き換える。Reflect 化済みコンポーネントのみ設定（FillReflectPtrFns）。
-			std::function<void(void*, std::vector<FieldEditEvent>&)> drawEditPtr;
+			// outRects が nullptr でなければ、フィールドごとの項目の矩形も末尾に足す（エディタ E12a の override の印。要らなければ nullptr）。
+			std::function<void(void*, std::vector<FieldEditEvent>&, std::vector<FieldItemRect>*)> drawEditPtr;
 #endif
 		};
 

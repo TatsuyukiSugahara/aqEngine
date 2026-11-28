@@ -53,6 +53,8 @@
 #include "Commands/NodeCommands.h"
 #include "Commands/CompositeCommand.h"     // T16 (c)(Editor のソースを Debug だけ直接コンパイルする)
 #include "GizmoMath.h"                     // T16 (c)(Editor のヘッダだけ)
+#include "OverrideEdit.h"                  // T17 (a)(Editor のソースを Debug だけ直接コンパイルする)
+#include "Commands/OverrideCommands.h"
 #include "Component/HierarchicalTransformComponent.h"
 #include "ECS/JsonFieldVisitor.h"
 #endif
@@ -657,6 +659,8 @@ namespace
 	static constexpr const char* NUMBER_DOUBLE_NODE  = "RefDouble";
 	/** T7 で書き出す一時ファイルの名前(一時ディレクトリに置き、読み直したら消す) */
 	static constexpr const char* NUMBER_TEMP_FILE    = "ReflectionTest_T7_Numbers.level.json";
+	/** T17 の試験データのファイル名の先頭(TEST_DATA_DIR の下。T6 の往復の件数を変えないよう、T6 の走査から外す) */
+	static constexpr const char* T17_FILE_PREFIX     = "T17_";
 
 
 	/** ディレクトリ以下の *.prefab.json / *.level.json の相対パス(名前順) */
@@ -675,6 +679,8 @@ namespace
 			}
 			if (!entry.is_regular_file()) continue;
 			const std::string fileName = entry.path().filename().string();
+			// T17 の試験データ(名前を変えた参照ノード・登録されていない型)は T17 (a) で試す。T6 の件数を変えないよう外す
+			if (fileName.starts_with(T17_FILE_PREFIX)) continue;
 			const bool isPrefab = fileName.size() > 12 && fileName.ends_with(".prefab.json");
 			const bool isLevel  = fileName.size() > 11 && fileName.ends_with(".level.json");
 			if (!isPrefab && !isLevel) continue;
@@ -5417,6 +5423,699 @@ namespace
 	}
 
 
+#ifdef AQ_DEBUG_IMGUI
+	/** T17 (a) の試験用 Level(名前を変えた参照ノードと、登録されていない型を override に持つ参照ノード。T6 の往復の対象からは外す) */
+	static constexpr const char* T17_OVERRIDE_LEVEL = "T17_Overrides.level.json";
+
+
+	/** 試験の中の JSON の文字列を読む */
+	JsonValue ParseJsonText(const char* text)
+	{
+		return aq::util::JsonParser::ParseString(text);
+	}
+
+
+	/** actual が expectedText の JSON と構造で等しいかを 1 件として出す(違えば、期待と実際を説明に出す) */
+	void ReportJsonText(TestResults& results, const std::string& name, const bool returned, const JsonValue& actual, const char* expectedText)
+	{
+		const JsonValue expected = ParseJsonText(expectedText);
+		const bool      same     = JsonEqualsExact(actual, expected);
+		ReportOnFailure(results, name, returned && same,
+			(returned ? std::string() : std::string("false を返した / ")) + "期待 " + StringifyOneLine(expected) + " / 実際 " + StringifyOneLine(actual));
+	}
+
+
+	/** 参照ノードの今の override(取れなければ Null) */
+	JsonValue CurrentOverrides(const aq::level::LevelEditModel& model, const uint32_t id)
+	{
+		JsonValue overrides;
+		if (!model.GetReferenceOverrides(id, overrides)) return JsonValue();
+		return overrides;
+	}
+
+
+	/** 参照ノードの解決済みのコンポーネント(取れなければ Null) */
+	JsonValue ResolvedComponentsOf(const aq::level::LevelEditModel& model, const uint32_t id)
+	{
+		JsonValue resolved;
+		if (!model.ResolveReferenceComponents(id, resolved, nullptr)) return JsonValue();
+		return resolved;
+	}
+
+
+	/** nodes 以下(子孫を含む)の参照ノードの ID と名前を集める */
+	void CollectReferenceNodes(const std::vector<std::unique_ptr<PrefabEditNode>>& nodes, std::vector<std::pair<uint32_t, std::string>>& out)
+	{
+		for (const auto& node : nodes) {
+			if (!node->prefabRef.empty()) out.emplace_back(node->editId, node->name);
+			CollectReferenceNodes(node->children, out);
+		}
+	}
+
+
+	/** T17 (a) の操作の後の解決結果を試すための、TestData の Level を読み込んだモデル(基準ディレクトリは TestData) */
+	bool LoadOverrideTestModel(aq::level::LevelEditModel& model, const char* fileName)
+	{
+		return model.LoadFile(std::string(TEST_DATA_DIR) + "/" + fileName);
+	}
+
+
+	/** 1 つのキーを書き換える SetOverridesCommand(OverrideEdit::SetField) */
+	std::unique_ptr<editor::SetOverridesCommand> MakeSetFieldOverride(const uint32_t id, const std::string& typeName, const std::string& key,
+	                                                                  const JsonValue& value)
+	{
+		return std::make_unique<editor::SetOverridesCommand>(id, [typeName, key, value](JsonValue& overrides)
+			{
+				return editor::OverrideEdit::SetField(overrides, typeName, key, value);
+			}, editor::SetOverridesCommand::NAME_SET_FIELD);
+	}
+
+
+	/** T17 (a) 印の判定: components のキー、addedComponents の型(すべてのキー)、見出しの印、removedComponents */
+	void RunOverrideMarkTest(TestResults& results)
+	{
+		using editor::OverrideEdit;
+		const std::string name = "T17 (a) 印の判定";
+		const JsonValue   overrides = ParseJsonText(
+			R"({"components":{"Spawner":{"interval":2}},"addedComponents":{"AudioSource":{"volume":0.5}},"removedComponents":["AudioListener"]})");
+
+		ReportOnFailure(results, name + " components のキー",
+			OverrideEdit::IsFieldOverridden(overrides, "Spawner", "interval") && !OverrideEdit::IsFieldOverridden(overrides, "Spawner", "maxCount"),
+			"interval が印なし、または maxCount が印あり");
+		ReportOnFailure(results, name + " addedComponents の型はすべてのキー",
+			OverrideEdit::IsFieldOverridden(overrides, "AudioSource", "volume") && OverrideEdit::IsFieldOverridden(overrides, "AudioSource", "loop")
+			&& OverrideEdit::IsInAddedComponents(overrides, "AudioSource") && !OverrideEdit::IsInAddedComponents(overrides, "Spawner"),
+			"addedComponents の型のキーに印が付かない");
+		ReportOnFailure(results, name + " override の無い型",
+			!OverrideEdit::IsFieldOverridden(overrides, "Transform", "position") && !OverrideEdit::IsComponentOverridden(overrides, "Transform"),
+			"Transform に印が付いた");
+		ReportOnFailure(results, name + " 見出しの印",
+			OverrideEdit::GetComponentMark(overrides, "Spawner", true) == OverrideEdit::ComponentMark::Overridden
+			&& OverrideEdit::GetComponentMark(overrides, "AudioSource", false) == OverrideEdit::ComponentMark::Added
+			&& OverrideEdit::GetComponentMark(overrides, "AudioSource", true) == OverrideEdit::ComponentMark::Overridden
+			&& OverrideEdit::GetComponentMark(overrides, "Transform", true) == OverrideEdit::ComponentMark::None,
+			"(overridden) / (added) / 印なしの判定が違う");
+
+		const std::vector<std::string> keys    = OverrideEdit::GetOverriddenKeys(overrides, "Spawner");
+		const std::vector<std::string> removed = OverrideEdit::GetRemovedComponents(overrides);
+		ReportOnFailure(results, name + " キーと removedComponents の一覧",
+			keys == std::vector<std::string>{ "interval" } && removed == std::vector<std::string>{ "AudioListener" }
+			&& OverrideEdit::IsRemoved(overrides, "AudioListener") && !OverrideEdit::IsRemoved(overrides, "Spawner"),
+			"一覧が違う");
+	}
+
+
+	/** T17 (a) 値の書き込み: components / addedComponents の書き分け、2 つのキーを 1 回で、消された型・空の fields は false */
+	void RunOverrideSetFieldTest(TestResults& results)
+	{
+		using editor::OverrideEdit;
+		const std::string name = "T17 (a) SetField";
+		{
+			JsonValue  overrides = ParseJsonText(R"({"name":"N","components":{"Spawner":{"interval":2}}})");
+			const bool returned  = OverrideEdit::SetField(overrides, "Spawner", "maxCount", JsonValue(5.0));
+			ReportJsonText(results, name + " components へ足す", returned, overrides,
+				R"({"name":"N","components":{"Spawner":{"interval":2,"maxCount":5}}})");
+		}
+		{
+			JsonValue  overrides = ParseJsonText(R"({"addedComponents":{"AudioSource":{"volume":0.5,"loop":true}}})");
+			const bool returned  = OverrideEdit::SetField(overrides, "AudioSource", "volume", JsonValue(0.25));
+			ReportJsonText(results, name + " addedComponents の型はそこへ書く", returned, overrides,
+				R"({"addedComponents":{"AudioSource":{"volume":0.25,"loop":true}}})");
+		}
+		{
+			JsonValue  overrides = JsonValue::MakeObject();
+			const bool returned  = OverrideEdit::SetField(overrides, "Transform",
+				ParseJsonText(R"({"position":[1,2,3],"scale":[2,2,2]})"));
+			ReportJsonText(results, name + " 2 つのキーを 1 回で", returned, overrides,
+				R"({"components":{"Transform":{"position":[1,2,3],"scale":[2,2,2]}}})");
+		}
+		{
+			JsonValue  overrides = ParseJsonText(R"({"removedComponents":["Spawner"]})");
+			const bool removedRejected = !OverrideEdit::SetField(overrides, "Spawner", "interval", JsonValue(1.0));
+			const bool emptyRejected   = !OverrideEdit::SetField(overrides, "Transform", JsonValue::MakeObject());
+			ReportJsonText(results, name + " 消された型・空の fields は false", removedRejected && emptyRejected, overrides,
+				R"({"removedComponents":["Spawner"]})");
+		}
+	}
+
+
+	/** T17 (a) 元に戻す: フィールド(最後のキーで型ごと・components ごと消える)、コンポーネント、Revert All(子の項目は残る) */
+	void RunOverrideRevertTest(TestResults& results)
+	{
+		using editor::OverrideEdit;
+		const std::string name = "T17 (a) Revert";
+
+		// フィールド: 1 つずつ消し、最後のキーで型が、最後の型で components が消える
+		{
+			JsonValue overrides = ParseJsonText(
+				R"({"name":"N","components":{"Spawner":{"interval":2,"maxCount":5},"Transform":{"scale":[2,2,2]}}})");
+			bool returned = OverrideEdit::RevertField(overrides, "Spawner", "interval");
+			ReportJsonText(results, name + " フィールド", returned, overrides,
+				R"({"name":"N","components":{"Spawner":{"maxCount":5},"Transform":{"scale":[2,2,2]}}})");
+			returned = OverrideEdit::RevertField(overrides, "Spawner", "maxCount");
+			ReportJsonText(results, name + " フィールド(最後のキーで型ごと消える)", returned, overrides,
+				R"({"name":"N","components":{"Transform":{"scale":[2,2,2]}}})");
+			returned = OverrideEdit::RevertField(overrides, "Transform", "scale");
+			ReportJsonText(results, name + " フィールド(最後の型で components ごと消える)", returned, overrides, R"({"name":"N"})");
+			const bool missing = !OverrideEdit::RevertField(overrides, "Transform", "scale");
+			ReportJsonText(results, name + " フィールド(無いキーは false)", missing, overrides, R"({"name":"N"})");
+		}
+
+		// addedComponents の型はフィールド単位では戻さない
+		{
+			JsonValue  overrides = ParseJsonText(R"({"addedComponents":{"AudioSource":{"volume":0.5}}})");
+			const bool rejected  = !OverrideEdit::RevertField(overrides, "AudioSource", "volume");
+			ReportJsonText(results, name + " addedComponents のフィールドは false", rejected, overrides,
+				R"({"addedComponents":{"AudioSource":{"volume":0.5}}})");
+		}
+
+		// コンポーネント: components と addedComponents の両方から消える
+		{
+			JsonValue overrides = ParseJsonText(
+				R"({"components":{"Spawner":{"interval":2}},"addedComponents":{"Spawner":{"interval":3},"AudioSource":{"volume":0.5}}})");
+			const bool returned = OverrideEdit::RevertComponent(overrides, "Spawner");
+			ReportJsonText(results, name + " コンポーネント", returned, overrides, R"({"addedComponents":{"AudioSource":{"volume":0.5}}})");
+			const bool missing = !OverrideEdit::RevertComponent(overrides, "Spawner");
+			ReportOnFailure(results, name + " コンポーネント(無い型は false)", missing, "true を返した");
+		}
+
+		// Revert All: name・children・removedChildren は残る
+		{
+			JsonValue overrides = ParseJsonText(R"({"name":"N","components":{"Spawner":{"interval":2}},
+				"addedComponents":{"AudioSource":{"volume":0.5}},"removedComponents":["AudioListener"],
+				"children":[{"name":"ChildA","components":{"Transform":{"position":[0,1,0]}}}],"removedChildren":["ChildB"]})");
+			const bool returned = OverrideEdit::RevertAll(overrides);
+			ReportJsonText(results, name + " Revert All(子の項目は残る)", returned, overrides,
+				R"({"name":"N","children":[{"name":"ChildA","components":{"Transform":{"position":[0,1,0]}}}],"removedChildren":["ChildB"]})");
+			const bool again = !OverrideEdit::RevertAll(overrides);
+			ReportOnFailure(results, name + " Revert All(戻すものが無ければ false)", again, "true を返した");
+		}
+	}
+
+
+	/** T17 (a) Add / Remove / Restore Component(基準にある型・無い型、removedComponents が空になったらキーごと消える) */
+	void RunOverrideAddRemoveTest(TestResults& results)
+	{
+		using editor::OverrideEdit;
+		const std::string name = "T17 (a) Add / Remove / Restore";
+		const JsonValue   defaults = ParseJsonText(R"({"volume":1,"loop":false})");
+
+		// Add: components に全フィールド。addedComponents に同じ型が残っていれば消す
+		{
+			JsonValue  overrides = ParseJsonText(R"({"addedComponents":{"AudioSource":{"volume":0.5}}})");
+			const bool returned  = OverrideEdit::AddComponent(overrides, "AudioSource", defaults);
+			ReportJsonText(results, name + " Add", returned, overrides, R"({"components":{"AudioSource":{"volume":1,"loop":false}}})");
+		}
+		// Add: removedComponents にある型は false(先に復元する)
+		{
+			JsonValue  overrides = ParseJsonText(R"({"removedComponents":["AudioSource"]})");
+			const bool rejected  = !OverrideEdit::AddComponent(overrides, "AudioSource", defaults);
+			ReportJsonText(results, name + " Add(消された型は false)", rejected, overrides, R"({"removedComponents":["AudioSource"]})");
+		}
+		// Remove(基準にある型): removedComponents に足し、components / addedComponents から消す
+		{
+			JsonValue overrides = ParseJsonText(
+				R"({"components":{"Spawner":{"interval":2}},"addedComponents":{"Spawner":{"interval":3}},"removedComponents":["AudioListener"]})");
+			const bool returned = OverrideEdit::RemoveComponent(overrides, "Spawner", true);
+			ReportJsonText(results, name + " Remove(基準にある型)", returned, overrides, R"({"removedComponents":["AudioListener","Spawner"]})");
+			const bool again = !OverrideEdit::RemoveComponent(overrides, "Spawner", true);
+			ReportOnFailure(results, name + " Remove(消し済みは false)", again, "true を返した");
+		}
+		// Remove(足した型): override から消すだけ
+		{
+			JsonValue  overrides = ParseJsonText(R"({"name":"N","components":{"AudioSource":{"volume":1,"loop":false}}})");
+			const bool returned  = OverrideEdit::RemoveComponent(overrides, "AudioSource", false);
+			ReportJsonText(results, name + " Remove(足した型)", returned, overrides, R"({"name":"N"})");
+			const bool missing = !OverrideEdit::RemoveComponent(overrides, "AudioSource", false);
+			ReportOnFailure(results, name + " Remove(足した型が無ければ false)", missing, "true を返した");
+		}
+		// Restore: 外し、空になったらキーごと消える
+		{
+			JsonValue overrides = ParseJsonText(R"({"name":"N","removedComponents":["AudioListener","Spawner"]})");
+			bool returned = OverrideEdit::RestoreComponent(overrides, "Spawner");
+			ReportJsonText(results, name + " Restore", returned, overrides, R"({"name":"N","removedComponents":["AudioListener"]})");
+			returned = OverrideEdit::RestoreComponent(overrides, "AudioListener");
+			ReportJsonText(results, name + " Restore(空になったらキーごと消える)", returned, overrides, R"({"name":"N"})");
+			const bool missing = !OverrideEdit::RestoreComponent(overrides, "AudioListener");
+			ReportOnFailure(results, name + " Restore(無い型は false)", missing, "true を返した");
+		}
+	}
+
+
+	/** モデルのすべての参照ノードで GetReferenceOverrides → SetReferenceOverrides を行い、ToJson が変わらないかを 1 件ずつ出す */
+	void CheckOverridesRoundTrip(TestResults& results, const std::string& label, aq::level::LevelEditModel& model)
+	{
+		std::vector<std::pair<uint32_t, std::string>> references;
+		CollectReferenceNodes(model.GetEntities(), references);
+		for (const aq::level::SubLevelEdit& sub : model.GetSubLevels()) {
+			if (sub.isInline) CollectReferenceNodes(sub.entities, references);
+		}
+		if (references.empty()) {
+			Report(results, "T17 (a) Get → Set の往復 " + label, false, "参照ノードが無い");
+			return;
+		}
+
+		for (const auto& [id, nodeName] : references) {
+			const std::string name   = "T17 (a) Get → Set の往復 " + label + " " + nodeName;
+			const JsonValue   before = model.ToJson();
+			JsonValue         overrides;
+			const bool        got    = model.GetReferenceOverrides(id, overrides);
+			const bool        set    = got && model.SetReferenceOverrides(id, overrides);
+			const JsonValue   after  = model.ToJson();
+			const bool        same   = JsonEqualsExact(before, after);
+			ReportOnFailure(results, name, set && same,
+				!got ? "Get が false" : (!set ? "Set が false" : "ToJson が変わった: " + StringifyOneLine(after)));
+		}
+	}
+
+
+	/**
+	 * T17 (a) GetReferenceOverrides → SetReferenceOverrides の往復(T6 の試験データのすべての参照ノードと、T17 の試験データ)。
+	 * Set は editId・name・prefabRef を変えない。参照ノードでない・オブジェクトでない override は false でモデルを変えない
+	 */
+	void RunOverrideRoundTripTest(TestResults& results)
+	{
+		const std::string name = "T17 (a) Get / Set";
+
+		// T6_Overrides(RefFull・RefPlain)と T17_Overrides(名前を変えた参照ノード・登録されていない型)
+		for (const char* fileName : { OVERRIDE_TEST_LEVEL, T17_OVERRIDE_LEVEL }) {
+			aq::level::LevelEditModel model;
+			if (!LoadOverrideTestModel(model, fileName)) {
+				Report(results, name + " " + fileName, false, "試験用 Level を読み込めない");
+				continue;
+			}
+			CheckOverridesRoundTrip(results, fileName, model);
+		}
+
+		// T6_Nested(実体の根の子にある入れ子の参照ノード NestedRef。子の override を持つ)を Level のエンティティとして読む
+		{
+			const JsonValue nested = aq::util::JsonParser::ParseFile((std::string(TEST_DATA_DIR) + "/T6_Nested.prefab.json").c_str());
+			JsonValue       entities = JsonValue::MakeArray();
+			entities.PushBack(nested);
+			JsonValue level = JsonValue::MakeObject();
+			level.Set("name", JsonValue(std::string("T17_Nested")));
+			level.Set("entities", std::move(entities));
+			aq::level::LevelEditModel model;
+			if (!nested.IsObject() || !model.FromJson(level)) {
+				Report(results, name + " T6_Nested.prefab.json", false, "試験用 Prefab を読み込めない");
+			} else {
+				CheckOverridesRoundTrip(results, "T6_Nested.prefab.json", model);
+			}
+		}
+
+		aq::level::LevelEditModel model;
+		if (!LoadOverrideTestModel(model, T17_OVERRIDE_LEVEL)) { Report(results, name, false, "試験用 Level を読み込めない"); return; }
+
+		// overrides.name が違う JSON を Set しても、ノードの名前・ID・参照先は変わらない(書き出しの overrides.name はノードの名前)
+		{
+			const uint32_t             id     = IdOf(model, "RenamedOverride");
+			const PrefabEditNode*      node   = model.FindNode(id);
+			const std::string          prefab = node ? node->prefabRef : std::string();
+			JsonValue                  overrides = CurrentOverrides(model, id);
+			overrides.Set("name", JsonValue(std::string("Other")));
+			const bool                 set    = model.SetReferenceOverrides(id, overrides);
+			const PrefabEditNode*      after  = model.FindNode(id);
+			const JsonValue            json   = after ? aq::ecs::PrefabNodeToJson(*after) : JsonValue();
+			const bool kept = set && after == node && after != nullptr && after->name == "RenamedOverride" && after->editId == id
+				&& after->prefabRef == prefab && json["name"].AsString() == "RenamedOverride"
+				&& json["overrides"]["name"].AsString() == "RenamedOverride";
+			ReportOnFailure(results, name + " Set は名前・ID・参照先を変えない", kept, "書き出し: " + StringifyOneLine(json));
+		}
+
+		// 参照ノードでない・無い ID・オブジェクトでない override は false で、モデルは変えない
+		{
+			aq::level::LevelEditModel value;
+			if (!LoadValueTestModel(value)) { Report(results, name, false, "試験用 Level を読み込めない"); return; }
+			const JsonValue before   = value.ToJson();
+			JsonValue       out;
+			const bool rejected = !value.GetReferenceOverrides(IdOf(value, "Inline"), out)
+				&& !value.SetReferenceOverrides(IdOf(value, "Inline"), JsonValue::MakeObject())
+				&& !value.GetReferenceOverrides(99999, out)
+				&& !value.SetReferenceOverrides(99999, JsonValue::MakeObject())
+				&& !value.SetReferenceOverrides(IdOf(value, VALUE_REF_PLAIN_NAME), JsonValue(1.0));
+			ReportOnFailure(results, name + " 失敗する Get / Set", rejected && JsonEqualsExact(before, value.ToJson()),
+				rejected ? "モデルが変わった" : "true を返した");
+		}
+	}
+
+
+	/** T17 (a) ResolveReferenceBase: この参照ノードの override を当てない値(参照先の根と子)を返す。参照ノードでなければ false */
+	void RunOverrideBaseTest(TestResults& results)
+	{
+		const std::string name = "T17 (a) ResolveReferenceBase";
+		aq::level::LevelEditModel model;
+		if (!LoadValueTestModel(model)) { Report(results, name, false, "試験用 Level を読み込めない"); return; }
+
+		JsonValue   base;
+		std::string error;
+		const bool  ok = model.ResolveReferenceBase(IdOf(model, VALUE_REF_FULL_NAME), base, &error);
+		const JsonValue& components = base["components"];
+		const JsonValue& children   = base["children"];
+		const bool values = ok && components["Spawner"]["interval"].AsDouble() == 1.0
+			&& components["Transform"]["position"][0].AsDouble() == 0.0
+			&& components.Contains("AudioListener") && !components.Contains("AudioSource")
+			&& children.Size() == 2 && children[0]["name"].AsString() == "ChildA" && children[1]["name"].AsString() == "ChildB"
+			&& children[0]["components"]["Transform"]["position"][1].AsDouble() == 0.5;
+		ReportOnFailure(results, name + " override を当てない値", values, ok ? "基準: " + StringifyOneLine(base) : error);
+
+		JsonValue  none;
+		const bool notRef = !model.ResolveReferenceBase(IdOf(model, "Inline"), none, &error) && !error.empty();
+		ReportOnFailure(results, name + " 参照ノードでない", notRef, "true を返した、または error が空");
+	}
+
+
+	/** T17 (a) SetOverridesCommand の実行・取り消し・やり直しと、変換が false のとき */
+	void RunOverrideCommandTest(TestResults& results)
+	{
+		const std::string name = "T17 (a) SetOverridesCommand";
+
+		// override に無いキー・override にあるキー・addedComponents の型・Remove・Restore
+		struct CommandCase
+		{
+			const char* label;
+			const char* nodeName;
+			std::function<bool(JsonValue&)> transform;
+		};
+		const CommandCase cases[] = {
+			{ "override に無いキー", VALUE_REF_PLAIN_NAME, [](JsonValue& o) { return editor::OverrideEdit::SetField(o, "Spawner", "interval", JsonValue(7.0)); } },
+			{ "override にあるキー", VALUE_REF_FULL_NAME,  [](JsonValue& o) { return editor::OverrideEdit::SetField(o, "Spawner", "interval", JsonValue(9.0)); } },
+			{ "Revert",              VALUE_REF_FULL_NAME,  [](JsonValue& o) { return editor::OverrideEdit::RevertComponent(o, "Transform"); } },
+			{ "Remove",              VALUE_REF_PLAIN_NAME, [](JsonValue& o) { return editor::OverrideEdit::RemoveComponent(o, "Spawner", true); } },
+			{ "Restore",             VALUE_REF_FULL_NAME,  [](JsonValue& o) { return editor::OverrideEdit::RestoreComponent(o, "AudioListener"); } },
+		};
+		for (const CommandCase& c : cases) {
+			aq::level::LevelEditModel model;
+			if (!LoadValueTestModel(model)) { Report(results, name, false, "試験用 Level を読み込めない"); return; }
+			editor::SetOverridesCommand command(IdOf(model, c.nodeName), c.transform, editor::SetOverridesCommand::NAME_SET_FIELD);
+			CheckUndoRedo(results, name + " " + c.label, model, command);
+		}
+
+		// 変換が false・参照ノードでない: false で、モデルは変えない
+		{
+			aq::level::LevelEditModel model;
+			if (!LoadValueTestModel(model)) { Report(results, name, false, "試験用 Level を読み込めない"); return; }
+			const JsonValue before = model.ToJson();
+			editor::SetOverridesCommand noTarget(IdOf(model, VALUE_REF_PLAIN_NAME), [](JsonValue& o)
+				{
+					return editor::OverrideEdit::RevertComponent(o, "Spawner");   // RefPlain に override は無い
+				}, editor::SetOverridesCommand::NAME_REVERT_OVERRIDE);
+			editor::SetOverridesCommand notReference(IdOf(model, "Inline"), [](JsonValue& o)
+				{
+					return editor::OverrideEdit::SetField(o, "Transform", "scale", ParseJsonText("[2,2,2]"));
+				}, editor::SetOverridesCommand::NAME_SET_FIELD);
+			const bool rejected = !noTarget.Execute(model) && !notReference.Execute(model);
+			ReportOnFailure(results, name + " 失敗する変換・参照ノードでない", rejected && JsonEqualsExact(before, model.ToJson()),
+				rejected ? "モデルが変わった" : "true を返した");
+			ReportOnFailure(results, name + " 名前", std::string(noTarget.GetName()) == "Revert Override", noTarget.GetName());
+		}
+	}
+
+
+	/**
+	 * T17 (a) 混ぜた操作の Undo: RefPlain で Spawner.interval を変える → Revert → Revert を Undo → 変更を Undo で、ToJson が最初と同じ。
+	 * 同じフレームに積んだ 2 つ(別の型のフィールドの変更と Remove Component)は、両方が残る
+	 */
+	void RunOverrideMixedUndoTest(TestResults& results)
+	{
+		const std::string name = "T17 (a) 混ぜた操作の Undo";
+		{
+			aq::level::LevelEditModel model;
+			if (!LoadValueTestModel(model)) { Report(results, name, false, "試験用 Level を読み込めない"); return; }
+			const uint32_t  id       = IdOf(model, VALUE_REF_PLAIN_NAME);
+			const JsonValue original = model.ToJson();
+
+			const auto change = MakeSetFieldOverride(id, "Spawner", "interval", JsonValue(7.0));
+			editor::SetOverridesCommand revert(id, [](JsonValue& o)
+				{
+					return editor::OverrideEdit::RevertField(o, "Spawner", "interval");
+				}, editor::SetOverridesCommand::NAME_REVERT_OVERRIDE);
+
+			const bool changed  = change->Execute(model) && CurrentOverrides(model, id)["components"]["Spawner"]["interval"].AsDouble() == 7.0;
+			const bool reverted = revert.Execute(model) && JsonEqualsExact(original, model.ToJson());
+			const bool undoneRevert = revert.Undo(model) && ResolvedComponentsOf(model, id)["Spawner"]["interval"].AsDouble() == 7.0;
+			const bool undoneChange = change->Undo(model);
+			const JsonValue after   = model.ToJson();
+			ReportOnFailure(results, name + " 変更 → Revert → Undo → Undo", changed && reverted && undoneRevert && undoneChange && JsonEqualsExact(original, after),
+				std::string("changed=") + (changed ? "1" : "0") + " reverted=" + (reverted ? "1" : "0") + " undoneRevert=" + (undoneRevert ? "1" : "0")
+				+ " / 最後: " + StringifyOneLine(after));
+		}
+
+		// 同じフレームに 2 つ積む(2 つとも作ってから順に実行する。EditorContext::ApplyCommands と同じ)
+		{
+			aq::level::LevelEditModel model;
+			if (!LoadValueTestModel(model)) { Report(results, name, false, "試験用 Level を読み込めない"); return; }
+			const uint32_t  id       = IdOf(model, VALUE_REF_PLAIN_NAME);
+			const JsonValue original = model.ToJson();
+
+			const auto move = MakeSetFieldOverride(id, "Transform", "position", ParseJsonText("[1,2,3]"));
+			editor::SetOverridesCommand remove(id, [](JsonValue& o)
+				{
+					return editor::OverrideEdit::RemoveComponent(o, "Spawner", true);
+				}, editor::SetOverridesCommand::NAME_REMOVE_COMPONENT);
+			const bool executed = move->Execute(model) && remove.Execute(model);
+			ReportJsonText(results, name + " 同じフレームの 2 つが両方残る", executed, CurrentOverrides(model, id),
+				R"({"components":{"Transform":{"position":[1,2,3]}},"removedComponents":["Spawner"]})");
+
+			const JsonValue resolved = ResolvedComponentsOf(model, id);
+			ReportOnFailure(results, name + " 同じフレームの 2 つの解決結果",
+				!resolved.Contains("Spawner") && resolved["Transform"]["position"][2].AsDouble() == 3.0, StringifyOneLine(resolved));
+
+			const bool undone = remove.Undo(model) && move->Undo(model);
+			ReportOnFailure(results, name + " 同じフレームの 2 つの取り消し", undone && JsonEqualsExact(original, model.ToJson()),
+				"元と違う: " + StringifyOneLine(model.ToJson()));
+		}
+	}
+
+
+	/**
+	 * T17 (a) 各操作の後の解決結果: addedComponents の型のフィールドの変更、Revert で基準の値、Remove で型が消える、Restore で戻る、
+	 * Add で足した型が出て、その Revert で消える、Revert All で基準と同じ
+	 */
+	void RunOverrideResolveTest(TestResults& results)
+	{
+		const std::string name = "T17 (a) 操作の後の解決結果";
+
+		// addedComponents の型(RefFull の AudioSource)のフィールドの変更は addedComponents に書かれ、解決結果に出る
+		{
+			aq::level::LevelEditModel model;
+			if (!LoadValueTestModel(model)) { Report(results, name, false, "試験用 Level を読み込めない"); return; }
+			const uint32_t id = IdOf(model, VALUE_REF_FULL_NAME);
+			const bool executed = MakeSetFieldOverride(id, "AudioSource", "volume", JsonValue(0.25))->Execute(model);
+			const JsonValue overrides = CurrentOverrides(model, id);
+			const JsonValue resolved  = ResolvedComponentsOf(model, id);
+			const bool written = executed && overrides["addedComponents"]["AudioSource"]["volume"].AsDouble() == 0.25
+				&& overrides["addedComponents"]["AudioSource"]["loop"].AsBool() && !overrides["components"].Contains("AudioSource")
+				&& resolved["AudioSource"]["volume"].AsDouble() == 0.25;
+			ReportOnFailure(results, name + " addedComponents の型のフィールド", written,
+				"override: " + StringifyOneLine(overrides) + " / 解決: " + StringifyOneLine(resolved));
+		}
+
+		// Revert で基準の値(Prefab の Spawner.interval は 1)に戻る
+		{
+			aq::level::LevelEditModel model;
+			if (!LoadValueTestModel(model)) { Report(results, name, false, "試験用 Level を読み込めない"); return; }
+			const uint32_t id = IdOf(model, VALUE_REF_FULL_NAME);
+			editor::SetOverridesCommand revert(id, [](JsonValue& o)
+				{
+					return editor::OverrideEdit::RevertField(o, "Spawner", "interval");
+				}, editor::SetOverridesCommand::NAME_REVERT_OVERRIDE);
+			const bool      executed = revert.Execute(model);
+			const JsonValue resolved = ResolvedComponentsOf(model, id);
+			ReportOnFailure(results, name + " Revert で基準の値", executed && resolved["Spawner"]["interval"].AsDouble() == 1.0
+				&& !CurrentOverrides(model, id)["components"].Contains("Spawner"), StringifyOneLine(resolved));
+		}
+
+		// Remove で型が消え、Restore で戻る(RefFull の AudioListener は読み込んだときから removedComponents にある)
+		{
+			aq::level::LevelEditModel model;
+			if (!LoadValueTestModel(model)) { Report(results, name, false, "試験用 Level を読み込めない"); return; }
+			const uint32_t id = IdOf(model, VALUE_REF_PLAIN_NAME);
+			editor::SetOverridesCommand remove(id, [](JsonValue& o)
+				{
+					return editor::OverrideEdit::RemoveComponent(o, "AudioListener", true);
+				}, editor::SetOverridesCommand::NAME_REMOVE_COMPONENT);
+			const bool removed = remove.Execute(model) && !ResolvedComponentsOf(model, id).Contains("AudioListener");
+			ReportOnFailure(results, name + " Remove で型が消える", removed, StringifyOneLine(ResolvedComponentsOf(model, id)));
+
+			const uint32_t fullId = IdOf(model, VALUE_REF_FULL_NAME);
+			editor::SetOverridesCommand restore(fullId, [](JsonValue& o)
+				{
+					return editor::OverrideEdit::RestoreComponent(o, "AudioListener");
+				}, editor::SetOverridesCommand::NAME_RESTORE_COMPONENT);
+			const bool restored = restore.Execute(model) && ResolvedComponentsOf(model, fullId).Contains("AudioListener")
+				&& !CurrentOverrides(model, fullId).Contains("removedComponents");
+			ReportOnFailure(results, name + " Restore で戻る", restored, StringifyOneLine(CurrentOverrides(model, fullId)));
+		}
+
+		// Add で足した型(基準に無い AudioSource)が出て、そのコンポーネントの Revert で消える
+		{
+			aq::level::LevelEditModel model;
+			if (!LoadValueTestModel(model)) { Report(results, name, false, "試験用 Level を読み込めない"); return; }
+			const uint32_t            id       = IdOf(model, VALUE_REF_PLAIN_NAME);
+			const ComponentRegistry&  registry = ComponentRegistry::Get();
+			const ComponentMeta*      meta     = registry.Find("AudioSource");
+			JsonValue                 defaults;
+			if (meta && meta->serializePtr) {
+				AlignedStorage storage(registry.TypeOf("AudioSource"));
+				meta->serializePtr(storage.Get(), defaults);
+			}
+			editor::SetOverridesCommand add(id, [defaults](JsonValue& o)
+				{
+					return editor::OverrideEdit::AddComponent(o, "AudioSource", defaults);
+				}, editor::SetOverridesCommand::NAME_ADD_COMPONENT);
+			const bool added = defaults.IsObject() && add.Execute(model) && ResolvedComponentsOf(model, id).Contains("AudioSource")
+				&& JsonEqualsExact(CurrentOverrides(model, id)["components"]["AudioSource"], defaults);
+			ReportOnFailure(results, name + " Add で足した型が出る", added, StringifyOneLine(CurrentOverrides(model, id)));
+
+			editor::SetOverridesCommand revert(id, [](JsonValue& o)
+				{
+					return editor::OverrideEdit::RevertComponent(o, "AudioSource");
+				}, editor::SetOverridesCommand::NAME_REVERT_OVERRIDE);
+			const bool reverted = revert.Execute(model) && !ResolvedComponentsOf(model, id).Contains("AudioSource");
+			ReportOnFailure(results, name + " 足した型の Revert で消える", reverted, StringifyOneLine(ResolvedComponentsOf(model, id)));
+		}
+
+		// Revert All で、解決結果のコンポーネントが基準と同じになる(子の override は残る)
+		{
+			aq::level::LevelEditModel model;
+			if (!LoadValueTestModel(model)) { Report(results, name, false, "試験用 Level を読み込めない"); return; }
+			const uint32_t id = IdOf(model, VALUE_REF_FULL_NAME);
+			editor::SetOverridesCommand revertAll(id, [](JsonValue& o)
+				{
+					return editor::OverrideEdit::RevertAll(o);
+				}, editor::SetOverridesCommand::NAME_REVERT_OVERRIDE);
+			JsonValue base;
+			const bool executed = revertAll.Execute(model) && model.ResolveReferenceBase(id, base, nullptr);
+			const JsonValue resolved  = ResolvedComponentsOf(model, id);
+			const JsonValue overrides = CurrentOverrides(model, id);
+			ReportOnFailure(results, name + " Revert All で基準と同じ", executed && JsonEqualsExact(resolved, base["components"])
+				&& overrides.Contains("children") && overrides.Contains("removedChildren") && overrides.Contains("name"),
+				"override: " + StringifyOneLine(overrides) + " / 解決: " + StringifyOneLine(resolved));
+		}
+	}
+
+
+	/** T17 (a) 登録済みの型の Reflect の永続キー(トップレベル)に、入れ子のオブジェクトが無い(印はトップレベルのキー単位で付けるため) */
+	void RunOverrideNestedKeyTest(TestResults& results)
+	{
+		const ComponentRegistry& registry = ComponentRegistry::Get();
+		std::string nestedKeys;
+		for (const auto& [type, meta] : registry.GetAll()) {
+			if (!meta.serializePtr) continue;
+			AlignedStorage storage(type);
+			JsonValue      json;
+			meta.serializePtr(storage.Get(), json);
+			for (const auto& [key, value] : json.GetObject()) {
+				if (value.IsObject()) nestedKeys += std::string(" ") + NameOf(meta) + "." + key;
+			}
+		}
+		ReportOnFailure(results, "T17 (a) 永続キーに入れ子のオブジェクトが無い", nestedKeys.empty(), "入れ子のキー:" + nestedKeys);
+	}
+
+
+	/** 編集イベントの列を「段階 キー」の並びにする(2 つの列が同じかを比べる) */
+	std::string EventOutline(const std::vector<FieldEditEvent>& events)
+	{
+		std::string out;
+		for (const FieldEditEvent& event : events) {
+			out += std::string(PhaseName(event.phase)) + " " + event.key + ";";
+		}
+		return out;
+	}
+
+
+	/**
+	 * T17 (a) drawEditPtr の矩形の出力: T4 / T5 と同じ画面無しの ImGui で Transform の drawEditPtr を呼ぶ。
+	 * outRects を渡すと永続キーごとに 1 つずつ矩形が末尾に足され(前からある要素は残る)、nullptr なら何も記録しない。
+	 * イベントは両方で同じ
+	 */
+	void RunDrawEditRectsTest(TestResults& results)
+	{
+		const std::string        name     = "T17 (a) drawEditPtr の矩形の出力";
+		const ComponentRegistry& registry = ComponentRegistry::Get();
+		const ComponentMeta*     meta     = registry.Find("Transform");
+		if (meta == nullptr || !meta->drawEditPtr || !meta->serializePtr) {
+			Report(results, name, false, "Transform の drawEditPtr / serializePtr が無い");
+			return;
+		}
+
+		// HeadlessImGui は作るとそのコンテキストを今のコンテキストにする。試験用の型は描かず、ウィンドウの中で drawEditPtr を呼ぶ
+		HeadlessImGui  gui;
+		AlignedStorage storage(registry.TypeOf("Transform"));
+		JsonValue      json;
+		meta->serializePtr(storage.Get(), json);
+
+		const auto drawFrame = [&](std::vector<FieldEditEvent>& events, std::vector<FieldItemRect>* outRects)
+			{
+				ImGui::NewFrame();
+				ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
+				ImGui::SetNextWindowSize(ImVec2(DISPLAY_WIDTH, DISPLAY_HEIGHT));
+				ImGui::Begin("ReflectionTestT17", nullptr,
+					ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+				meta->drawEditPtr(storage.Get(), events, outRects);
+				ImGui::End();
+				ImGui::Render();
+			};
+
+		// 矩形を受け取る(前からある要素の後ろに足されること)
+		std::vector<FieldEditEvent> eventsWithRects;
+		std::vector<FieldItemRect>  rects;
+		rects.push_back(FieldItemRect{ "sentinel", ImVec2(0.0f, 0.0f), ImVec2(0.0f, 0.0f) });
+		drawFrame(eventsWithRects, &rects);
+
+		std::string detail;
+		bool        passed = !rects.empty() && rects.front().key == "sentinel" && rects.size() == 1 + json.GetObject().size();
+		for (const auto& [key, value] : json.GetObject()) {
+			const size_t count = static_cast<size_t>(std::count_if(rects.begin() + 1, rects.end(), [&key](const FieldItemRect& rect)
+				{
+					return rect.key == key;
+				}));
+			if (count != 1) {
+				passed  = false;
+				detail += " " + key + "=" + std::to_string(count);
+			}
+		}
+		for (size_t i = 1; i < rects.size(); ++i) {
+			if (!(rects[i].max.x > rects[i].min.x && rects[i].max.y > rects[i].min.y)) {
+				passed  = false;
+				detail += " " + rects[i].key + " の矩形が空";
+			}
+		}
+		ReportOnFailure(results, name + " 永続キーごとに 1 つ", passed,
+			"矩形の数 " + std::to_string(rects.size()) + "(先頭の 1 つは前からある要素)/ キーの数 " + std::to_string(json.GetObject().size()) + detail);
+
+		// 受け取らない(nullptr): 落ちずに描け、イベントは受け取ったときと同じ
+		std::vector<FieldEditEvent> eventsWithoutRects;
+		drawFrame(eventsWithoutRects, nullptr);
+		const std::string with    = EventOutline(eventsWithRects);
+		const std::string without = EventOutline(eventsWithoutRects);
+		ReportOnFailure(results, name + " nullptr でもイベントは同じ", with == without, "受け取る: " + with + " / nullptr: " + without);
+	}
+
+
+	/**
+	 * T17 (a) Prefab 参照ノードの根のコンポーネントの override の編集(E12a。Debug)
+	 *
+	 * Editor の OverrideEdit.cpp と Commands/OverrideCommands.cpp を直接コンパイルして試す(画面も Engine も作らない。
+	 * drawEditPtr の矩形の出力だけは T4 / T5 と同じ画面無しの ImGui を使う)
+	 */
+	void RunReferenceOverrideTests(TestResults& results)
+	{
+		RunOverrideMarkTest(results);
+		RunOverrideSetFieldTest(results);
+		RunOverrideRevertTest(results);
+		RunOverrideAddRemoveTest(results);
+		RunOverrideRoundTripTest(results);
+		RunOverrideBaseTest(results);
+		RunOverrideCommandTest(results);
+		RunOverrideMixedUndoTest(results);
+		RunOverrideResolveTest(results);
+		RunOverrideNestedKeyTest(results);
+		RunDrawEditRectsTest(results);
+	}
+#endif
+
+
 	int RunSelfTest(const Options& options)
 	{
 		// コンポーネントの登録(Application::Initialize と同じ順)
@@ -5468,6 +6167,11 @@ namespace
 		RunLogTests(results);
 		RunAssetTests(results);
 		RunSceneViewTests(results);
+#ifdef AQ_DEBUG_IMGUI
+		RunReferenceOverrideTests(results);
+#else
+		std::printf("        T17 (a): AQ_DEBUG_IMGUI が無い構成(Release)なので行わない(LevelEditModel が無い)\n");
+#endif
 
 		std::printf("[selftest] PASS %u / FAIL %u / XFAIL %u / XPASS %u\n",
 			results.passCount, results.failCount, results.xfailCount, results.xpassCount);

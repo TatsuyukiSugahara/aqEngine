@@ -187,6 +187,12 @@ if exist "$(VULKAN_SDK)\Bin\dxil.dll" copy /Y "$(VULKAN_SDK)\Bin\dxil.dll" "$(Ou
     <ClCompile Include="Commands\CompositeCommand.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="OverrideEdit.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="Commands\OverrideCommands.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="Panels\ContentBrowserPanel.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
@@ -215,6 +221,8 @@ if exist "$(VULKAN_SDK)\Bin\dxil.dll" copy /Y "$(VULKAN_SDK)\Bin\dxil.dll" "$(Ou
     <ClInclude Include="SceneGizmo.h" />
     <ClInclude Include="GizmoMath.h" />
     <ClInclude Include="Commands\CompositeCommand.h" />
+    <ClInclude Include="OverrideEdit.h" />
+    <ClInclude Include="Commands\OverrideCommands.h" />
     <ClInclude Include="Panels\ContentBrowserPanel.h" />
   </ItemGroup>
   <ItemGroup>

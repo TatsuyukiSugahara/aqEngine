@@ -2,9 +2,11 @@
 #include "InspectorPanel.h"
 #include "../EditorContext.h"
 #include "../Commands/ComponentCommands.h"
+#include "../Commands/OverrideCommands.h"
+#include "../OverrideEdit.h"
 #include "Core/AppHost.h"
 #include "ECS/ComponentRegistry.h"
-#include "ECS/ImGuiEditEventVisitor.h"
+#include "ECS/ImGuiEditEventVisitor.h"   // FieldEditEvent / FieldItemRect
 #include "ECS/SceneHierarchySystem.h"
 #include "Level/LevelEditModel.h"
 #include <imgui/imgui.h>
@@ -24,6 +26,18 @@ namespace editor
 
 		/** 失敗の表示色 */
 		static constexpr ImVec4 ERROR_TEXT_COLOR = ImVec4(1.0f, 0.4f, 0.4f, 1.0f);
+
+		/** override の印の色(青)と、印の帯の幅・帯とフィールドの矩形の間(エディタ E12a) */
+		static constexpr ImVec4 OVERRIDE_MARK_COLOR   = ImVec4(0.30f, 0.60f, 1.0f, 1.0f);
+		static constexpr float  OVERRIDE_STRIPE_WIDTH = 3.0f;
+		static constexpr float  OVERRIDE_STRIPE_GAP   = 2.0f;
+
+		/** フィールドの Revert のポップアップの ID(コンポーネントごとの PushID の下) */
+		static constexpr const char* FIELD_REVERT_POPUP = "FieldRevertPopup";
+
+		/** 参照ノードのコンポーネントの見出しの印 */
+		static constexpr const char* OVERRIDDEN_SUFFIX = " (overridden)";
+		static constexpr const char* ADDED_SUFFIX      = " (added)";
 
 
 		/** Add Component のパレットでの分類 */
@@ -68,6 +82,11 @@ namespace editor
 		drawnTypes_.clear();
 		isNameDrawn_ = false;
 
+		// 右ボタンを押し直したら、前の控えは捨てる(控えるかどうかはフィールドの矩形を描くときに決める)
+		if (ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+			pressedField_ = FieldTarget();
+		}
+
 		if (ImGui::Begin(WINDOW_NAME)) {
 			const aq::level::LevelEditModel* model = context.GetModel();
 			// ImGui のフォントは ASCII のみを読み込んでいるので英語で出す
@@ -101,6 +120,11 @@ namespace editor
 
 		// 開いている操作のフィールドが描かれなかったら、控えと写しを捨てる
 		DiscardUndrawnEdits();
+
+		// 右ボタンを離したら、ポップアップを開いたかどうかに関わらず控えは捨てる
+		if (ImGui::IsMouseReleased(ImGuiMouseButton_Right)) {
+			pressedField_ = FieldTarget();
+		}
 	}
 
 
@@ -138,6 +162,10 @@ namespace editor
 		if (isReference) {
 			// 参照先の差し替えはまだ作っていないので、読み取り専用で出す
 			ImGui::LabelText("Prefab", "%s", node.prefabRef.c_str());
+			// 参照ノード全体の Revert All は、この見出しの右クリックに出す(写しが今のノードのものになってから)
+			if (copiesNodeId_ == nodeId && !resolveFailed_) {
+				DrawReferenceContext(context, nodeId);
+			}
 		}
 		ImGui::Separator();
 
@@ -151,10 +179,11 @@ namespace editor
 			}
 		} else {
 			DrawComponents(context, node, nodeId);
-			// 参照ノードのコンポーネントの追加・削除は override の編集になるので、ここでは出さない
-			if (!isReference) {
-				ImGui::Separator();
-				DrawAddComponent(context, node, nodeId);
+			// 参照ノードのコンポーネントの追加・削除・復元は override の編集になる(SetOverridesCommand。エディタ E12a)
+			ImGui::Separator();
+			DrawAddComponent(context, node, nodeId);
+			if (isReference) {
+				DrawRemovedComponents(context, nodeId);
 			}
 		}
 
@@ -221,10 +250,26 @@ namespace editor
 			const aq::ecs::ComponentMeta* meta = copy.typeName.empty() ? nullptr : registry.Find(copy.typeName);
 
 			ImGui::PushID(copy.typeName.c_str());
-			const bool isOpen = ImGui::CollapsingHeader(LabelOf(meta, copy.typeName), ImGuiTreeNodeFlags_DefaultOpen);
+			bool isOpen = false;
+			if (!isReference) {
+				isOpen = ImGui::CollapsingHeader(LabelOf(meta, copy.typeName), ImGuiTreeNodeFlags_DefaultOpen);
+			} else {
+				// 参照ノードは見出しに override の印を付ける。印が変わっても開閉の状態が変わらないよう、ID は印を除いた固定の名前で取る
+				std::string label = LabelOf(meta, copy.typeName);
+				switch (OverrideEdit::GetComponentMark(overrides_, copy.typeName, IsInBase(copy.typeName))) {
+				case OverrideEdit::ComponentMark::Overridden: label += OVERRIDDEN_SUFFIX; break;
+				case OverrideEdit::ComponentMark::Added:      label += ADDED_SUFFIX;      break;
+				case OverrideEdit::ComponentMark::None:       break;
+				}
+				label += "###ComponentHeader";
+				isOpen = ImGui::CollapsingHeader(label.c_str(), ImGuiTreeNodeFlags_DefaultOpen);
+			}
 
-			// 取り外し(ヘッダの右クリック)。自動で付く型(addable == false)と参照ノードでは出さない
-			if (!isReference && meta != nullptr && meta->addable && ImGui::BeginPopupContextItem("ComponentContext")) {
+			if (isReference) {
+				// 参照ノード: 見出しの右クリックで Revert・Remove Component(override の編集)
+				DrawReferenceComponentContext(context, nodeId, copy.typeName, meta);
+			} else if (meta != nullptr && meta->addable && ImGui::BeginPopupContextItem("ComponentContext")) {
+				// 取り外し(ヘッダの右クリック)。自動で付く型(addable == false)では出さない
 				if (ImGui::MenuItem("Remove Component")) {
 					context.Submit(std::make_unique<RemoveComponentCommand>(nodeId, copy.typeName));
 				}
@@ -233,10 +278,15 @@ namespace editor
 
 			if (isOpen) {
 				if (meta != nullptr && meta->drawEditPtr && copy.data.IsValid()) {
+					// 参照ノードはフィールドの矩形も受け取り、override の印と右クリックの Revert に使う。実体ノードは受け取らない
 					events.clear();
-					meta->drawEditPtr(copy.data.Get(), events);
+					std::vector<aq::ecs::FieldItemRect> rects;
+					meta->drawEditPtr(copy.data.Get(), events, isReference ? &rects : nullptr);
 					drawnTypes_.push_back(copy.typeName);
-					HandleEditEvents(context, nodeId, copy.typeName, events);
+					if (isReference) {
+						DrawFieldMarks(context, nodeId, copy.typeName, rects);
+					}
+					HandleEditEvents(context, nodeId, isReference, copy.typeName, events);
 				} else if (!copy.readOnlyText.empty()) {
 					// 編集イベントを出せない型は、写しの値を読み取り専用で出す
 					ImGui::TextDisabled("Read only");
@@ -258,12 +308,13 @@ namespace editor
 		if (!ImGui::BeginPopup("AddComponentPopup")) return;
 
 		const aq::ecs::ComponentRegistry& registry = aq::ecs::ComponentRegistry::Get();
+		const bool isReference = !node.prefabRef.empty();
 
 		// 足せる型の分類を登録順に集める("Other" は最後)
 		std::vector<std::string> categories;
 		bool hasOther = false;
 		for (const auto& [type, meta] : registry.GetAll()) {
-			if (!CanAdd(node, type, meta)) continue;
+			if (!CanAddComponent(node, type, meta)) continue;
 			const std::string category = CategoryOf(meta);
 			if (category == OTHER_CATEGORY) {
 				hasOther = true;
@@ -281,15 +332,187 @@ namespace editor
 		for (const std::string& category : categories) {
 			if (!ImGui::BeginMenu(category.c_str())) continue;
 			for (const auto& [type, meta] : registry.GetAll()) {
-				if (!CanAdd(node, type, meta) || category != CategoryOf(meta)) continue;
-				if (ImGui::MenuItem(LabelOf(&meta, meta.typeName))) {
+				if (!CanAddComponent(node, type, meta) || category != CategoryOf(meta)) continue;
+				if (!ImGui::MenuItem(LabelOf(&meta, meta.typeName))) continue;
+				if (!isReference) {
 					context.Submit(std::make_unique<AddComponentCommand>(nodeId, meta.typeName));
+					continue;
 				}
+				// 参照ノード: 既定値を serializePtr した全フィールドを override の components に書く(基準に無い型なので Merge でも置き換えでも同じ)
+				aq::util::JsonValue defaults;
+				{
+					aq::ecs::AlignedStorage storage(type);
+					meta.serializePtr(storage.Get(), defaults);
+				}
+				const std::string typeName = meta.typeName;
+				context.Submit(std::make_unique<SetOverridesCommand>(nodeId, [typeName, defaults](aq::util::JsonValue& overrides)
+					{
+						return OverrideEdit::AddComponent(overrides, typeName, defaults);
+					}, SetOverridesCommand::NAME_ADD_COMPONENT));
 			}
 			ImGui::EndMenu();
 		}
 
 		ImGui::EndPopup();
+	}
+
+
+	bool InspectorPanel::CanAddComponent(const aq::ecs::PrefabEditNode& node, const aq::ecs::TypeInfo& type,
+	                                     const aq::ecs::ComponentMeta& meta) const
+	{
+		if (node.prefabRef.empty()) return CanAdd(node, type, meta);
+
+		// 参照ノード: 実体ノードの CanAdd と同じ型の条件で、解決結果に無い型。
+		// removedComponents にある型は出さない(同じ patch で消して作り直すことはできないので、先に復元する)
+		if (!meta.addable || meta.typeName == nullptr) return false;
+		if (!meta.serializePtr || !meta.deserializePtr) return false;
+		const std::string typeName = meta.typeName;
+		if (OverrideEdit::IsRemoved(overrides_, typeName)) return false;
+		return std::none_of(copies_.begin(), copies_.end(), [&typeName](const ComponentCopy& copy)
+			{
+				return copy.typeName == typeName;
+			});
+	}
+
+
+	void InspectorPanel::DrawReferenceContext(EditorContext& context, const uint32_t nodeId)
+	{
+		if (ImGui::IsItemHovered()) {
+			ImGui::SetTooltip("Right-click to revert all component overrides");
+		}
+		if (!ImGui::BeginPopupContextItem("ReferenceContext")) return;
+
+		// 子の override(children / removedChildren)と名前は残す
+		const bool hasComponentOverrides = overrides_.Contains(OverrideEdit::KEY_COMPONENTS)
+			|| overrides_.Contains(OverrideEdit::KEY_ADDED_COMPONENTS)
+			|| overrides_.Contains(OverrideEdit::KEY_REMOVED_COMPONENTS);
+		if (ImGui::MenuItem("Revert All", nullptr, false, hasComponentOverrides)) {
+			context.Submit(std::make_unique<SetOverridesCommand>(nodeId, [](aq::util::JsonValue& overrides)
+				{
+					return OverrideEdit::RevertAll(overrides);
+				}, SetOverridesCommand::NAME_REVERT_OVERRIDE));
+		}
+		ImGui::EndPopup();
+	}
+
+
+	void InspectorPanel::DrawReferenceComponentContext(EditorContext& context, const uint32_t nodeId, const std::string& typeName,
+	                                                   const aq::ecs::ComponentMeta* meta)
+	{
+		// Transform などの自動で付く型(addable == false)と登録されていない型は、実体ノードと同じく取り外しを出さない
+		const bool isOverridden = OverrideEdit::IsComponentOverridden(overrides_, typeName);
+		const bool canRemove    = (meta != nullptr) && meta->addable;
+		if (!isOverridden && !canRemove) return;
+		if (!ImGui::BeginPopupContextItem("ComponentContext")) return;
+
+		if (ImGui::MenuItem("Revert", nullptr, false, isOverridden)) {
+			context.Submit(std::make_unique<SetOverridesCommand>(nodeId, [typeName](aq::util::JsonValue& overrides)
+				{
+					return OverrideEdit::RevertComponent(overrides, typeName);
+				}, SetOverridesCommand::NAME_REVERT_OVERRIDE));
+		}
+		if (canRemove && ImGui::MenuItem("Remove Component")) {
+			// 基準にある型は removedComponents に足す。足した型は override から消すだけ
+			const bool inBase = IsInBase(typeName);
+			context.Submit(std::make_unique<SetOverridesCommand>(nodeId, [typeName, inBase](aq::util::JsonValue& overrides)
+				{
+					return OverrideEdit::RemoveComponent(overrides, typeName, inBase);
+				}, SetOverridesCommand::NAME_REMOVE_COMPONENT));
+		}
+		ImGui::EndPopup();
+	}
+
+
+	void InspectorPanel::DrawFieldMarks(EditorContext& context, const uint32_t nodeId, const std::string& typeName,
+	                                    const std::vector<aq::ecs::FieldItemRect>& rects)
+	{
+		// addedComponents の型は型ごとの置き換えなので、すべてのキーに帯を出すが、フィールドの Revert は出さない(コンポーネント単位で戻す)
+		const bool  canRevertField = !OverrideEdit::IsInAddedComponents(overrides_, typeName);
+		const ImU32 stripeColor    = ImGui::GetColorU32(OVERRIDE_MARK_COLOR);
+		ImDrawList* drawList       = ImGui::GetWindowDrawList();
+		const bool  pressed        = ImGui::IsMouseClicked(ImGuiMouseButton_Right);
+		const bool  released       = ImGui::IsMouseReleased(ImGuiMouseButton_Right);
+
+		// 帯はウィンドウの余白の中に描くので、横だけクリップを広げる(縦は今のクリップのまま。スクロールで隠れた部分には描かない)
+		const ImVec2 clipMin = drawList->GetClipRectMin();
+		const ImVec2 clipMax = drawList->GetClipRectMax();
+		drawList->PushClipRect(ImVec2(ImGui::GetWindowPos().x, clipMin.y), clipMax, false);
+
+		for (const aq::ecs::FieldItemRect& rect : rects) {
+			if (!OverrideEdit::IsFieldOverridden(overrides_, typeName, rect.key)) continue;
+
+			// 矩形の左端から「間隔 + 帯の幅」だけ左に、矩形の高さで描く
+			const float right = rect.min.x - OVERRIDE_STRIPE_GAP;
+			drawList->AddRectFilled(ImVec2(right - OVERRIDE_STRIPE_WIDTH, rect.min.y), ImVec2(right, rect.max.y), stripeColor);
+
+			if (!canRevertField) continue;
+
+			// 押したとき: ウィンドウがホバーされていて、操作中の項目が無く、矩形の上(クリップを考慮)ならキーを控える。
+			// 操作中に右ボタンを離すと ImGui はその操作を取り消すので、そのときはメニューを開かないよう押した時点で弾く
+			if (pressed && ImGui::IsWindowHovered() && !ImGui::IsAnyItemActive() && ImGui::IsMouseHoveringRect(rect.min, rect.max, true)) {
+				pressedField_.nodeId   = nodeId;
+				pressedField_.typeName = typeName;
+				pressedField_.key      = rect.key;
+				pressedField_.valid    = true;
+			}
+
+			// 離したとき: 控えたキーがあり、まだ同じ矩形の上ならポップアップを開く(控えは Draw の終わりで捨てる)
+			const bool isPressedField = pressedField_.valid && pressedField_.nodeId == nodeId
+				&& pressedField_.typeName == typeName && pressedField_.key == rect.key;
+			if (released && isPressedField && ImGui::IsMouseHoveringRect(rect.min, rect.max, true)) {
+				popupField_ = pressedField_;
+				ImGui::OpenPopup(FIELD_REVERT_POPUP);
+			}
+		}
+
+		drawList->PopClipRect();
+
+		// ポップアップはコンポーネントごとの ID の下にあるので、開いたコンポーネントでだけ出る
+		if (!ImGui::BeginPopup(FIELD_REVERT_POPUP)) return;
+		const bool isTarget = popupField_.valid && popupField_.nodeId == nodeId && popupField_.typeName == typeName;
+		if (!isTarget) {
+			ImGui::CloseCurrentPopup();
+		} else {
+			const std::string label = "Revert " + popupField_.key;
+			if (ImGui::MenuItem(label.c_str())) {
+				const std::string key = popupField_.key;
+				context.Submit(std::make_unique<SetOverridesCommand>(nodeId, [typeName, key](aq::util::JsonValue& overrides)
+					{
+						return OverrideEdit::RevertField(overrides, typeName, key);
+					}, SetOverridesCommand::NAME_REVERT_OVERRIDE));
+			}
+		}
+		ImGui::EndPopup();
+	}
+
+
+	void InspectorPanel::DrawRemovedComponents(EditorContext& context, const uint32_t nodeId)
+	{
+		const std::vector<std::string> removed = OverrideEdit::GetRemovedComponents(overrides_);
+		if (removed.empty()) return;
+
+		ImGui::Separator();
+		if (!ImGui::CollapsingHeader("Removed components")) return;
+
+		const aq::ecs::ComponentRegistry& registry = aq::ecs::ComponentRegistry::Get();
+		for (const std::string& typeName : removed) {
+			ImGui::PushID(typeName.c_str());
+			ImGui::TextUnformatted(LabelOf(registry.Find(typeName), typeName));
+			ImGui::SameLine();
+			if (ImGui::SmallButton("Restore")) {
+				context.Submit(std::make_unique<SetOverridesCommand>(nodeId, [typeName](aq::util::JsonValue& overrides)
+					{
+						return OverrideEdit::RestoreComponent(overrides, typeName);
+					}, SetOverridesCommand::NAME_RESTORE_COMPONENT));
+			}
+			ImGui::PopID();
+		}
+	}
+
+
+	bool InspectorPanel::IsInBase(const std::string& typeName) const
+	{
+		return baseComponents_.Contains(typeName);
 	}
 
 
@@ -302,6 +525,8 @@ namespace editor
 		copiesValid_   = true;
 		resolveFailed_ = false;
 		resolveError_.clear();
+		overrides_      = aq::util::JsonValue::MakeObject();
+		baseComponents_ = aq::util::JsonValue::MakeObject();
 
 		const aq::ecs::ComponentRegistry& registry = aq::ecs::ComponentRegistry::Get();
 
@@ -336,6 +561,20 @@ namespace editor
 			resolveFailed_ = true;
 			resolveError_  = error;
 			return;
+		}
+
+		// 印と元に戻すための override と、基準(override を当てる前の値)。基準もファイルを読むので作り直すときだけ取る
+		if (!model.GetReferenceOverrides(nodeId, overrides_)) {
+			overrides_ = aq::util::JsonValue::MakeObject();
+		}
+		aq::util::JsonValue baseNode;
+		if (!model.ResolveReferenceBase(nodeId, baseNode, &error)) {
+			resolveFailed_ = true;
+			resolveError_  = error;
+			return;
+		}
+		if (baseNode["components"].IsObject()) {
+			baseComponents_ = baseNode["components"];
 		}
 
 		// 並びは登録順にする(解決結果のオブジェクトは順序を持たないので、フレームごとに並びが変わらないように)
@@ -379,8 +618,8 @@ namespace editor
 	}
 
 
-	void InspectorPanel::HandleEditEvents(EditorContext& context, const uint32_t nodeId, const std::string& typeName,
-	                                      std::vector<aq::ecs::FieldEditEvent>& events)
+	void InspectorPanel::HandleEditEvents(EditorContext& context, const uint32_t nodeId, const bool isReference,
+	                                      const std::string& typeName, std::vector<aq::ecs::FieldEditEvent>& events)
 	{
 		for (aq::ecs::FieldEditEvent& event : events) {
 			switch (event.phase) {
@@ -412,7 +651,17 @@ namespace editor
 				if (found != openEdits_.end()) {
 					openEdits_.erase(found);
 				}
-				context.Submit(std::make_unique<SetFieldCommand>(nodeId, typeName, event.key, event.value));
+				if (!isReference) {
+					context.Submit(std::make_unique<SetFieldCommand>(nodeId, typeName, event.key, event.value));
+				} else {
+					// 参照ノードは override の JSON を書き換える(付け替えの経路を使わないので、Undo は操作の前の JSON に戻すだけになる)
+					const std::string         key   = event.key;
+					const aq::util::JsonValue value = event.value;
+					context.Submit(std::make_unique<SetOverridesCommand>(nodeId, [typeName, key, value](aq::util::JsonValue& overrides)
+						{
+							return OverrideEdit::SetField(overrides, typeName, key, value);
+						}, SetOverridesCommand::NAME_SET_FIELD));
+				}
 				// 次のフレームに反映後のモデルから作り直す(コマンドが失敗しても、写しに確定していない値を残さない)
 				copiesValid_ = false;
 				break;

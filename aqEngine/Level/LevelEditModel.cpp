@@ -298,6 +298,21 @@ namespace aq
 			}
 
 
+			/** 解決済みのノードを { name, components, children } の canonical な JSON にする（子も再帰で） */
+			util::JsonValue NodeDataToJson(const ecs::PrefabNodeData& data)
+			{
+				util::JsonValue json = util::JsonValue::MakeObject();
+				json.Set("name", util::JsonValue(data.name));
+				json.Set("components", data.components.IsObject() ? data.components : util::JsonValue::MakeObject());
+				util::JsonValue children = util::JsonValue::MakeArray();
+				for (const ecs::PrefabNodeData& child : data.children) {
+					children.PushBack(NodeDataToJson(child));
+				}
+				json.Set("children", std::move(children));
+				return json;
+			}
+
+
 			ecs::PrefabEditComponent* FindEditComponent(ecs::PrefabEditNode& node, const ecs::TypeInfo& type)
 			{
 				for (ecs::PrefabEditComponent& component : node.components) {
@@ -745,6 +760,71 @@ namespace aq
 				return true;
 			}
 			return false;
+		}
+
+
+		bool LevelEditModel::GetReferenceOverrides(const uint32_t id, util::JsonValue& out) const
+		{
+			const ecs::PrefabEditNode* node = FindNode(id);
+			if (!node || node->prefabRef.empty()) { return false; }
+
+			// 保存されるものと同じ JSON を返す（読めない型・子の override も overridesRaw から写される）
+			const util::JsonValue json = ecs::PrefabNodeToJson(*node);
+			out = json["overrides"].IsObject() ? json["overrides"] : util::JsonValue::MakeObject();
+			return true;
+		}
+
+
+		bool LevelEditModel::SetReferenceOverrides(const uint32_t id, const util::JsonValue& overrides)
+		{
+			ecs::PrefabEditNode* node = FindNode(id);
+			if (!node || node->prefabRef.empty()) { return false; }
+			if (!overrides.IsObject()) { return false; }
+
+			// 読み込みと同じ経路で読み直す（往復で値が変わらないことは T6 で確かめている性質）
+			util::JsonValue json = util::JsonValue::MakeObject();
+			json.Set("name", util::JsonValue(node->name));
+			json.Set("prefab", util::JsonValue(node->prefabRef));
+			if (!overrides.GetObject().empty()) {
+				json.Set("overrides", overrides);
+			}
+			std::unique_ptr<ecs::PrefabEditNode> reread = ecs::PrefabNodeFromJson(json);
+
+			// override の状態だけを入れ替える。PrefabNodeFromJson は overrides.name で名前を変えるが、
+			// 名前はノードの持ち物なので使わない（editId・name・prefabRef はそのまま）
+			node->overridesRaw      = std::move(reread->overridesRaw);
+			node->components        = std::move(reread->components);
+			node->removedComponents = std::move(reread->removedComponents);
+			return true;
+		}
+
+
+		bool LevelEditModel::ResolveReferenceBase(const uint32_t id, util::JsonValue& outNode, std::string* error) const
+		{
+			const ecs::PrefabEditNode* node = FindNode(id);
+			if (!node || node->prefabRef.empty()) {
+				SetError(error, "参照ノードではない");
+				return false;
+			}
+
+			// ResolveReferenceComponents と同じく、直接の参照先だけを先に確かめる（途中の失敗は空の結果になるため）
+			const std::string refPath = JoinReferencePath(baseDir_, node->prefabRef);
+			if (util::JsonParser::ParseFile(refPath.c_str()).IsNull()) {
+				SetError(error, "参照先を読めない: " + refPath);
+				return false;
+			}
+
+			// この参照ノードの override は当てない（参照先の中の override は解決の中で当たる）
+			util::JsonValue json = util::JsonValue::MakeObject();
+			json.Set("name", util::JsonValue(node->name));
+			json.Set("prefab", util::JsonValue(node->prefabRef));
+			const ecs::Prefab prefab = ecs::PrefabSerializer::FromJson(json, baseDir_.c_str());
+			if (!prefab.IsValid()) {
+				SetError(error, "参照先を解決できない: " + refPath);
+				return false;
+			}
+			outNode = NodeDataToJson(prefab.Data()->root);
+			return true;
 		}
 
 

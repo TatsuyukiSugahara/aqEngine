@@ -58,12 +58,19 @@ namespace aq
 					ImGuiFieldVisitor visitor;
 					static_cast<T*>(p)->Reflect(visitor);
 				};
-				meta.drawEditPtr = [](void* p, std::vector<FieldEditEvent>& out)
+				meta.drawEditPtr = [](void* p, std::vector<FieldEditEvent>& out, std::vector<FieldItemRect>* outRects)
 				{
 					ImGuiEditEventVisitor visitor;
+					// 矩形は要るときだけ記録する（nullptr なら今までと同じ）
+					visitor.recordItemRects = (outRects != nullptr);
 					static_cast<T*>(p)->Reflect(visitor);
 					for (FieldEditEvent& ev : visitor.events) {
 						out.push_back(std::move(ev));
+					}
+					if (outRects) {
+						for (FieldItemRect& rect : visitor.itemRects) {
+							outRects->push_back(std::move(rect));
+						}
 					}
 				};
 #endif
