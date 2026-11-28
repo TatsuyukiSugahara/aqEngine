@@ -6093,9 +6093,526 @@ namespace
 	}
 
 
+	/** T17 (b) の試験用 Level(参照ノード TreeRef が T17_Tree.prefab.json を指す。T6 の往復の対象からは外す) */
+	static constexpr const char* T17_CHILDREN_LEVEL = "T17_Children.level.json";
+	static constexpr const char* T17_TREE_REF_NAME  = "TreeRef";
+
+	/** T17 (b) の試験用 Level を読んだときの、TreeRef の解決結果の木の並び */
+	static constexpr const char* T17_TREE_OUTLINE =
+		"TreeRef(Arm(Hand),Twin,Twin,AddedInline(AddedGrand),AddedRefRenamed(ChildA,ChildB),AddedOwn)";
+
+
+	/** 解決結果の木の名前の並び("名前(子,子(孫))" の形。子は解決結果の順) */
+	std::string TreeOutline(const JsonValue& node)
+	{
+		std::string out = node["name"].IsString() ? node["name"].AsString() : std::string("?");
+		const JsonValue& children = node["children"];
+		if (children.Size() == 0) return out;
+		out += "(";
+		for (size_t i = 0; i < children.Size(); ++i) {
+			if (i > 0) out += ",";
+			out += TreeOutline(children[i]);
+		}
+		return out + ")";
+	}
+
+
+	/** 参照ノードの解決結果の木(取れなければ Null) */
+	JsonValue ResolvedTreeOf(const aq::level::LevelEditModel& model, const uint32_t id)
+	{
+		JsonValue tree;
+		if (!model.ResolveReferenceTree(id, tree, nullptr)) return JsonValue();
+		return tree;
+	}
+
+
+	/** 参照ノードの基準の木(取れなければ Null) */
+	JsonValue BaseTreeOf(const aq::level::LevelEditModel& model, const uint32_t id)
+	{
+		JsonValue tree;
+		if (!model.ResolveReferenceBase(id, tree, nullptr)) return JsonValue();
+		return tree;
+	}
+
+
+	/** 解決結果の木で道筋をたどったノード(無ければ Null) */
+	JsonValue ResolvedChildOf(const aq::level::LevelEditModel& model, const uint32_t id, const editor::OverrideChildPath& path)
+	{
+		const JsonValue  tree = ResolvedTreeOf(model, id);
+		const JsonValue* node = editor::OverrideEdit::FindResolvedNode(tree, path);
+		return (node != nullptr) ? *node : JsonValue();
+	}
+
+
+	/** override の変換 1 つを SetOverridesCommand で実行する(基準の木は実行の前に取る) */
+	bool ExecuteChildEdit(aq::level::LevelEditModel& model, const uint32_t id,
+	                      const std::function<bool(JsonValue&, const JsonValue&)>& edit, const char* commandName = "Child Edit")
+	{
+		const JsonValue base = BaseTreeOf(model, id);
+		editor::SetOverridesCommand command(id, [edit, base](JsonValue& overrides)
+			{
+				return edit(overrides, base);
+			}, commandName);
+		return command.Execute(model);
+	}
+
+
+	/** overrides.children の項目の名前の並び(override で足した子は外側の name) */
+	std::string ItemNames(const JsonValue& overrides)
+	{
+		std::string out;
+		const JsonValue& children = overrides["children"];
+		for (size_t i = 0; i < children.Size(); ++i) {
+			if (i > 0) out += ",";
+			out += children[i]["name"].AsString();
+		}
+		return out;
+	}
+
+
+	/** overrides.children の中の、name の項目(無ければ Null) */
+	JsonValue ItemOf(const JsonValue& overrides, const char* name)
+	{
+		const JsonValue& children = overrides["children"];
+		for (size_t i = 0; i < children.Size(); ++i) {
+			if (children[i]["name"].AsString() == name) return children[i];
+		}
+		return JsonValue();
+	}
+
+
+	/** T17 (b) の試験用 Level を読み込む */
+	bool LoadChildTestModel(aq::level::LevelEditModel& model)
+	{
+		return LoadOverrideTestModel(model, T17_CHILDREN_LEVEL);
+	}
+
+
 	/**
-	 * T17 (a) Prefab 参照ノードの根のコンポーネントの override の編集(E12a。Debug)
+	 * T17 (b) 子の道筋の解決: 基準の子・override で足した子・孫・同名の兄弟・足した参照の子(overrides.name)・自分の overrides を持つ足した子。
+	 * RefFull(ChildA の patch・ChildNew の追加・ChildB の削除)も
+	 */
+	void RunChildStateTest(TestResults& results)
+	{
+		using editor::OverrideEdit;
+		const std::string name = "T17 (b) 子の道筋の解決";
+
+		aq::level::LevelEditModel model;
+		if (!LoadChildTestModel(model)) { Report(results, name, false, "試験用 Level を読み込めない"); return; }
+		const uint32_t  id        = IdOf(model, T17_TREE_REF_NAME);
+		const JsonValue overrides = CurrentOverrides(model, id);
+		const JsonValue base      = BaseTreeOf(model, id);
+		const JsonValue resolved  = ResolvedTreeOf(model, id);
+		ReportOnFailure(results, name + " 解決結果の木", TreeOutline(resolved) == T17_TREE_OUTLINE,
+			"期待 " + std::string(T17_TREE_OUTLINE) + " / 実際 " + TreeOutline(resolved));
+
+		struct StateCase
+		{
+			const char*                    label;
+			editor::OverrideChildPath      path;
+			bool                           found;
+			bool                           isAdded;
+			bool                           readOnly;
+			bool                           canDelete;
+			bool                           canAddChild;
+		};
+		const StateCase cases[] = {
+			{ "根",                        {},                                   true,  false, false, false, true  },
+			{ "基準の子",                  { "Arm" },                            true,  false, false, true,  true  },
+			{ "基準の孫",                  { "Arm", "Hand" },                    true,  false, false, true,  true  },
+			{ "同名の兄弟",                { "Twin" },                           true,  false, true,  false, false },
+			{ "足した子",                  { "AddedInline" },                    true,  true,  false, true,  true  },
+			{ "足した子の子",              { "AddedInline", "AddedGrand" },      true,  true,  false, true,  true  },
+			{ "足した参照の子",            { "AddedRefRenamed" },                true,  true,  true,  true,  false },
+			{ "足した参照の子の子",        { "AddedRefRenamed", "ChildA" },      true,  true,  true,  false, false },
+			{ "自分の overrides を持つ足した子", { "AddedOwn" },                 true,  true,  true,  true,  false },
+			{ "無い子",                    { "Missing" },                        false, false, false, false, false },
+		};
+		for (const StateCase& c : cases) {
+			const OverrideEdit::ChildState state = OverrideEdit::GetChildState(overrides, base, resolved, c.path);
+			const bool passed = state.found == c.found
+				&& (!c.found || (state.isAdded == c.isAdded && state.readOnly == c.readOnly && state.canDelete == c.canDelete
+				                 && state.canAddChild == c.canAddChild));
+			ReportOnFailure(results, name + " " + c.label, passed,
+				"found=" + std::to_string(state.found) + " isAdded=" + std::to_string(state.isAdded) + " readOnly=" + std::to_string(state.readOnly)
+				+ " canDelete=" + std::to_string(state.canDelete) + " canAddChild=" + std::to_string(state.canAddChild)
+				+ " reason=" + state.readOnlyReason);
+		}
+
+		// 項目と基準の対応: 基準の孫の patch の項目と、足した参照の子の項目(解決後の名前で結ぶ)
+		{
+			const OverrideEdit::ChildState hand  = OverrideEdit::GetChildState(overrides, base, resolved, { "Arm", "Hand" });
+			const OverrideEdit::ChildState added = OverrideEdit::GetChildState(overrides, base, resolved, { "AddedRefRenamed" });
+			const bool passed = hand.patch["components"]["Transform"]["scale"][0].AsDouble() == 2.0
+				&& hand.baseNode["components"]["Transform"]["position"][1].AsDouble() == 1.0
+				&& added.patch["name"].AsString() == "AddedRef" && added.patch.Contains("prefab");
+			ReportOnFailure(results, name + " 項目と基準の対応", passed,
+				"Hand の項目: " + StringifyOneLine(hand.patch) + " / 足した参照の子の項目: " + StringifyOneLine(added.patch));
+		}
+
+		// 同名の兄弟の検出
+		ReportOnFailure(results, name + " 同名の兄弟の検出",
+			OverrideEdit::CountChildrenNamed(resolved, "Twin") == 2 && OverrideEdit::CountChildrenNamed(resolved, "Arm") == 1
+			&& OverrideEdit::CountChildrenNamed(resolved, "Missing") == 0, "数が違う");
+
+		// RefFull: ChildA は patch の項目、ChildNew は足した子、ChildB は消されていて無い。Removed children に ChildB
+		{
+			aq::level::LevelEditModel value;
+			if (!LoadValueTestModel(value)) { Report(results, name, false, "試験用 Level を読み込めない"); return; }
+			const uint32_t  fullId       = IdOf(value, VALUE_REF_FULL_NAME);
+			const JsonValue fullOverride = CurrentOverrides(value, fullId);
+			const JsonValue fullBase     = BaseTreeOf(value, fullId);
+			const JsonValue fullResolved = ResolvedTreeOf(value, fullId);
+			const OverrideEdit::ChildState root     = OverrideEdit::GetChildState(fullOverride, fullBase, fullResolved, {});
+			const OverrideEdit::ChildState childA   = OverrideEdit::GetChildState(fullOverride, fullBase, fullResolved, { "ChildA" });
+			const OverrideEdit::ChildState childNew = OverrideEdit::GetChildState(fullOverride, fullBase, fullResolved, { "ChildNew" });
+			const OverrideEdit::ChildState childB   = OverrideEdit::GetChildState(fullOverride, fullBase, fullResolved, { "ChildB" });
+			const bool passed = TreeOutline(fullResolved) == "RefFullRenamed(ChildA,ChildNew)"
+				&& childA.found && !childA.isAdded && childA.patch["components"]["Transform"]["position"][1].AsDouble() == 1.0
+				&& childNew.found && childNew.isAdded && !childNew.readOnly
+				&& !childB.found && OverrideEdit::GetRemovedChildren(root) == std::vector<std::string>{ "ChildB" };
+			ReportOnFailure(results, name + " RefFull", passed, "解決結果: " + TreeOutline(fullResolved));
+		}
+	}
+
+
+	/** T17 (b) 子の値の書き込みと Revert(項目が無ければ作る・空になれば親の項目まで消える・足した子は項目を直接書く・足した参照の子孫は書けない) */
+	void RunChildValueTest(TestResults& results)
+	{
+		using editor::OverrideEdit;
+		const std::string name = "T17 (b) 子の値";
+
+		// 基準の子: 書いて、戻すと元の JSON
+		{
+			aq::level::LevelEditModel model;
+			if (!LoadChildTestModel(model)) { Report(results, name, false, "試験用 Level を読み込めない"); return; }
+			const uint32_t  id       = IdOf(model, T17_TREE_REF_NAME);
+			const JsonValue original = model.ToJson();
+			const bool written = ExecuteChildEdit(model, id, [](JsonValue& o, const JsonValue& b)
+				{
+					return OverrideEdit::SetChildField(o, b, { "Arm" }, "Transform", ParseJsonText(R"({"scale":[4,4,4]})"));
+				});
+			const JsonValue arm = ResolvedChildOf(model, id, { "Arm" });
+			ReportOnFailure(results, name + " 基準の子に書く", written && ItemOf(CurrentOverrides(model, id), "Arm")["components"]["Transform"]["scale"][0].AsDouble() == 4.0
+				&& arm["components"]["Transform"]["scale"][0].AsDouble() == 4.0 && arm["components"]["Transform"]["position"][0].AsDouble() == 1.0,
+				"override: " + StringifyOneLine(CurrentOverrides(model, id)) + " / 解決: " + StringifyOneLine(arm));
+
+			const bool reverted = ExecuteChildEdit(model, id, [](JsonValue& o, const JsonValue& b)
+				{
+					return OverrideEdit::RevertChildField(o, b, { "Arm" }, "Transform", "scale");
+				});
+			ReportOnFailure(results, name + " 基準の子の Revert で元に戻る", reverted && JsonEqualsExact(original, model.ToJson()),
+				"override: " + StringifyOneLine(CurrentOverrides(model, id)));
+		}
+
+		// 孫の Revert で孫の項目が空になり消え、親の項目(Arm)も空になって消える
+		{
+			aq::level::LevelEditModel model;
+			if (!LoadChildTestModel(model)) { Report(results, name, false, "試験用 Level を読み込めない"); return; }
+			const uint32_t id = IdOf(model, T17_TREE_REF_NAME);
+			const bool reverted = ExecuteChildEdit(model, id, [](JsonValue& o, const JsonValue& b)
+				{
+					return OverrideEdit::RevertChildField(o, b, { "Arm", "Hand" }, "Transform", "scale");
+				});
+			const JsonValue hand = ResolvedChildOf(model, id, { "Arm", "Hand" });
+			ReportOnFailure(results, name + " 孫の Revert で空の項目が消える",
+				reverted && ItemNames(CurrentOverrides(model, id)) == "AddedInline,AddedRef,AddedOwn"
+				&& !hand["components"]["Transform"].Contains("scale") && TreeOutline(ResolvedTreeOf(model, id)) == T17_TREE_OUTLINE,
+				"項目: " + ItemNames(CurrentOverrides(model, id)) + " / Hand: " + StringifyOneLine(hand));
+		}
+
+		// 項目の無い基準の子: { name } で作って書く(RefPlain の ChildA)
+		{
+			aq::level::LevelEditModel model;
+			if (!LoadValueTestModel(model)) { Report(results, name, false, "試験用 Level を読み込めない"); return; }
+			const uint32_t id = IdOf(model, VALUE_REF_PLAIN_NAME);
+			const bool written = ExecuteChildEdit(model, id, [](JsonValue& o, const JsonValue& b)
+				{
+					return OverrideEdit::SetChildField(o, b, { "ChildA" }, "Transform", ParseJsonText(R"({"position":[7,0,0]})"));
+				});
+			ReportJsonText(results, name + " 項目が無ければ作る", written, CurrentOverrides(model, id),
+				R"({"children":[{"name":"ChildA","components":{"Transform":{"position":[7,0,0]}}}]})");
+			ReportOnFailure(results, name + " 項目が無ければ作る(解決結果)",
+				ResolvedChildOf(model, id, { "ChildA" })["components"]["Transform"]["position"][0].AsDouble() == 7.0, "値が違う");
+		}
+
+		// 足した子・足した子の子: 項目の components を直接書く。足した参照の子孫は書けない
+		{
+			aq::level::LevelEditModel model;
+			if (!LoadChildTestModel(model)) { Report(results, name, false, "試験用 Level を読み込めない"); return; }
+			const uint32_t id = IdOf(model, T17_TREE_REF_NAME);
+			const bool written = ExecuteChildEdit(model, id, [](JsonValue& o, const JsonValue& b)
+				{
+					return OverrideEdit::SetChildField(o, b, { "AddedInline" }, "Transform", ParseJsonText(R"({"position":[9,9,9]})"))
+						&& OverrideEdit::SetChildField(o, b, { "AddedInline", "AddedGrand" }, "Transform", ParseJsonText(R"({"scale":[5,5,5]})"));
+				});
+			const JsonValue item = ItemOf(CurrentOverrides(model, id), "AddedInline");
+			const bool passed = written && item["components"]["Transform"]["position"][0].AsDouble() == 9.0
+				&& item["children"][0]["components"]["Transform"]["scale"][0].AsDouble() == 5.0
+				&& ResolvedChildOf(model, id, { "AddedInline" })["components"]["Transform"]["position"][0].AsDouble() == 9.0
+				&& ResolvedChildOf(model, id, { "AddedInline", "AddedGrand" })["components"]["Transform"]["scale"][0].AsDouble() == 5.0;
+			ReportOnFailure(results, name + " 足した子と足した子の子", passed, "項目: " + StringifyOneLine(item));
+
+			const JsonValue before   = model.ToJson();
+			const bool      rejected = !ExecuteChildEdit(model, id, [](JsonValue& o, const JsonValue& b)
+				{
+					return OverrideEdit::SetChildField(o, b, { "AddedRefRenamed", "ChildA" }, "Transform", ParseJsonText(R"({"position":[1,1,1]})"));
+				});
+			ReportOnFailure(results, name + " 足した参照の子孫は書けない", rejected && JsonEqualsExact(before, model.ToJson()),
+				rejected ? "モデルが変わった" : "true を返した");
+		}
+	}
+
+
+	/** T17 (b) 子の Add / Remove / Restore Component(基準の子は根と同じ規則、足した子は項目の components) */
+	void RunChildComponentTest(TestResults& results)
+	{
+		using editor::OverrideEdit;
+		const std::string name = "T17 (b) 子のコンポーネント";
+		const JsonValue   defaults = ParseJsonText(R"({"volume":1,"loop":false})");
+
+		aq::level::LevelEditModel model;
+		if (!LoadChildTestModel(model)) { Report(results, name, false, "試験用 Level を読み込めない"); return; }
+		const uint32_t  id       = IdOf(model, T17_TREE_REF_NAME);
+		const JsonValue original = model.ToJson();
+
+		const bool added = ExecuteChildEdit(model, id, [&defaults](JsonValue& o, const JsonValue& b)
+			{
+				return OverrideEdit::AddChildComponent(o, b, { "Arm" }, "AudioSource", defaults);
+			});
+		ReportOnFailure(results, name + " 基準の子に Add", added && ResolvedChildOf(model, id, { "Arm" })["components"].Contains("AudioSource")
+			&& ItemOf(CurrentOverrides(model, id), "Arm")["components"].Contains("AudioSource"), StringifyOneLine(CurrentOverrides(model, id)));
+
+		const bool removed = ExecuteChildEdit(model, id, [](JsonValue& o, const JsonValue& b)
+			{
+				return OverrideEdit::RemoveChildComponent(o, b, { "Arm" }, "Transform");
+			});
+		ReportOnFailure(results, name + " 基準の子の基準にある型を Remove", removed && !ResolvedChildOf(model, id, { "Arm" })["components"].Contains("Transform")
+			&& ItemOf(CurrentOverrides(model, id), "Arm")["removedComponents"][0].AsString() == "Transform", StringifyOneLine(CurrentOverrides(model, id)));
+
+		const bool restored = ExecuteChildEdit(model, id, [](JsonValue& o, const JsonValue& b)
+			{
+				return OverrideEdit::RestoreChildComponent(o, b, { "Arm" }, "Transform");
+			}) && ExecuteChildEdit(model, id, [](JsonValue& o, const JsonValue& b)
+			{
+				return OverrideEdit::RemoveChildComponent(o, b, { "Arm" }, "AudioSource");   // 足した型は消すだけ
+			});
+		ReportOnFailure(results, name + " Restore と足した型の Remove で元に戻る", restored && JsonEqualsExact(original, model.ToJson()),
+			StringifyOneLine(CurrentOverrides(model, id)));
+
+		// 足した子: 項目の components に足して消す。Restore は無い
+		const bool addedToAdded = ExecuteChildEdit(model, id, [&defaults](JsonValue& o, const JsonValue& b)
+			{
+				return OverrideEdit::AddChildComponent(o, b, { "AddedInline" }, "AudioSource", defaults);
+			});
+		const bool inItem = ItemOf(CurrentOverrides(model, id), "AddedInline")["components"].Contains("AudioSource")
+			&& ResolvedChildOf(model, id, { "AddedInline" })["components"].Contains("AudioSource");
+		const bool removedFromAdded = ExecuteChildEdit(model, id, [](JsonValue& o, const JsonValue& b)
+			{
+				return OverrideEdit::RemoveChildComponent(o, b, { "AddedInline" }, "AudioSource");
+			});
+		const bool noRestore = !ExecuteChildEdit(model, id, [](JsonValue& o, const JsonValue& b)
+			{
+				return OverrideEdit::RestoreChildComponent(o, b, { "AddedInline" }, "AudioSource");
+			});
+		ReportOnFailure(results, name + " 足した子", addedToAdded && inItem && removedFromAdded && noRestore && JsonEqualsExact(original, model.ToJson()),
+			StringifyOneLine(CurrentOverrides(model, id)));
+	}
+
+
+	/** T17 (b) 子を足す(空き名・基準と removedChildren と重ならない・基準の子の下・足した子の下・足した参照の子の下は false) */
+	void RunChildAddTest(TestResults& results)
+	{
+		using editor::OverrideEdit;
+		const std::string name = "T17 (b) 子を足す";
+		const JsonValue   transform = ParseJsonText(R"({"position":[0,0,0]})");
+
+		// 空き名: RefFull は基準(ChildA / ChildB)・removedChildren(ChildB)・足した項目(ChildNew)と重ならない
+		{
+			aq::level::LevelEditModel value;
+			if (!LoadValueTestModel(value)) { Report(results, name, false, "試験用 Level を読み込めない"); return; }
+			const uint32_t  fullId    = IdOf(value, VALUE_REF_FULL_NAME);
+			const JsonValue overrides = CurrentOverrides(value, fullId);
+			const JsonValue base      = BaseTreeOf(value, fullId);
+			const std::string removedName = OverrideEdit::FindFreeChildName(overrides, base, {}, "ChildB");
+			const std::string baseName    = OverrideEdit::FindFreeChildName(overrides, base, {}, "ChildA");
+			const std::string itemName    = OverrideEdit::FindFreeChildName(overrides, base, {}, "ChildNew");
+			const std::string freeName    = OverrideEdit::FindFreeChildName(overrides, base, {});
+			ReportOnFailure(results, name + " 空き名", removedName == "ChildB_1" && baseName == "ChildA_1" && itemName == "ChildNew_1" && freeName == "Node",
+				removedName + " / " + baseName + " / " + itemName + " / " + freeName);
+		}
+
+		aq::level::LevelEditModel model;
+		if (!LoadChildTestModel(model)) { Report(results, name, false, "試験用 Level を読み込めない"); return; }
+		const uint32_t id = IdOf(model, T17_TREE_REF_NAME);
+
+		// 参照ノードの子として 2 回足す: Node、Node_1
+		std::string first;
+		std::string second;
+		const bool addedRoot = ExecuteChildEdit(model, id, [&transform, &first](JsonValue& o, const JsonValue& b)
+			{
+				return OverrideEdit::AddChild(o, b, {}, transform, &first);
+			}) && ExecuteChildEdit(model, id, [&transform, &second](JsonValue& o, const JsonValue& b)
+			{
+				return OverrideEdit::AddChild(o, b, {}, transform, &second);
+			});
+		const JsonValue nodeItem = ItemOf(CurrentOverrides(model, id), "Node");
+		ReportOnFailure(results, name + " 参照ノードの子", addedRoot && first == "Node" && second == "Node_1"
+			&& JsonEqualsExact(nodeItem, ParseJsonText(R"({"name":"Node","components":{"Transform":{"position":[0,0,0]}}})"))
+			&& TreeOutline(ResolvedTreeOf(model, id))
+				== "TreeRef(Arm(Hand),Twin,Twin,AddedInline(AddedGrand),AddedRefRenamed(ChildA,ChildB),AddedOwn,Node,Node_1)",
+			first + " / " + second + " / " + TreeOutline(ResolvedTreeOf(model, id)));
+
+		// 基準の子(Arm)の下と、足した子(AddedInline)の下
+		const bool addedNested = ExecuteChildEdit(model, id, [&transform](JsonValue& o, const JsonValue& b)
+			{
+				return OverrideEdit::AddChild(o, b, { "Arm" }, transform) && OverrideEdit::AddChild(o, b, { "AddedInline" }, transform);
+			});
+		ReportOnFailure(results, name + " 基準の子と足した子の下", addedNested
+			&& TreeOutline(ResolvedChildOf(model, id, { "Arm" })) == "Arm(Hand,Node)"
+			&& TreeOutline(ResolvedChildOf(model, id, { "AddedInline" })) == "AddedInline(AddedGrand,Node)"
+			&& ItemOf(CurrentOverrides(model, id), "AddedInline")["children"].Size() == 2,
+			TreeOutline(ResolvedTreeOf(model, id)));
+
+		// 足した参照の子の下には足せない
+		const JsonValue before   = model.ToJson();
+		const bool      rejected = !ExecuteChildEdit(model, id, [&transform](JsonValue& o, const JsonValue& b)
+			{
+				return OverrideEdit::AddChild(o, b, { "AddedRefRenamed" }, transform);
+			});
+		ReportOnFailure(results, name + " 足した参照の子の下は false", rejected && JsonEqualsExact(before, model.ToJson()),
+			rejected ? "モデルが変わった" : "true を返した");
+	}
+
+
+	/** T17 (b) 子を消す・戻す(基準にある子は removedChildren、足した子は項目を消す。overrides.name を持つ足した参照の子も) */
+	void RunChildDeleteTest(TestResults& results)
+	{
+		using editor::OverrideEdit;
+		const std::string name = "T17 (b) 子を消す・戻す";
+
+		aq::level::LevelEditModel model;
+		if (!LoadChildTestModel(model)) { Report(results, name, false, "試験用 Level を読み込めない"); return; }
+		const uint32_t id = IdOf(model, T17_TREE_REF_NAME);
+
+		// 基準の子: removedChildren に足し、その名前の patch の項目を消す
+		const bool deletedBase = ExecuteChildEdit(model, id, [](JsonValue& o, const JsonValue& b)
+			{
+				return OverrideEdit::DeleteChild(o, b, { "Arm" });
+			});
+		ReportOnFailure(results, name + " 基準の子", deletedBase && ItemNames(CurrentOverrides(model, id)) == "AddedInline,AddedRef,AddedOwn"
+			&& CurrentOverrides(model, id)["removedChildren"][0].AsString() == "Arm"
+			&& TreeOutline(ResolvedTreeOf(model, id)) == "TreeRef(Twin,Twin,AddedInline(AddedGrand),AddedRefRenamed(ChildA,ChildB),AddedOwn)",
+			StringifyOneLine(CurrentOverrides(model, id)));
+
+		// 戻す: removedChildren が空になりキーごと消え、基準の値で戻る(消したときの patch は戻らない)
+		const bool restored = ExecuteChildEdit(model, id, [](JsonValue& o, const JsonValue& b)
+			{
+				return OverrideEdit::RestoreChild(o, b, {}, "Arm");
+			});
+		ReportOnFailure(results, name + " 戻す", restored && !CurrentOverrides(model, id).Contains("removedChildren")
+			&& TreeOutline(ResolvedTreeOf(model, id)) == T17_TREE_OUTLINE
+			&& !ResolvedChildOf(model, id, { "Arm", "Hand" })["components"]["Transform"].Contains("scale"),
+			StringifyOneLine(CurrentOverrides(model, id)));
+
+		// 足した子・overrides.name を持つ足した参照の子(解決後の名前で探す)・足した子の子: 項目を消すだけ
+		const bool deletedAdded = ExecuteChildEdit(model, id, [](JsonValue& o, const JsonValue& b)
+			{
+				return OverrideEdit::DeleteChild(o, b, { "AddedInline", "AddedGrand" })
+					&& OverrideEdit::DeleteChild(o, b, { "AddedRefRenamed" })
+					&& OverrideEdit::DeleteChild(o, b, { "AddedOwn" });
+			});
+		const JsonValue inlineItem = ItemOf(CurrentOverrides(model, id), "AddedInline");
+		ReportOnFailure(results, name + " 足した子", deletedAdded && ItemNames(CurrentOverrides(model, id)) == "AddedInline"
+			&& !inlineItem.Contains("children") && !CurrentOverrides(model, id).Contains("removedChildren")
+			&& TreeOutline(ResolvedTreeOf(model, id)) == "TreeRef(Arm(Hand),Twin,Twin,AddedInline)",
+			StringifyOneLine(CurrentOverrides(model, id)));
+
+		// 孫(基準の子の下の基準の子): 親の項目の removedChildren に足し、孫の patch の項目を消す
+		const bool deletedGrand = ExecuteChildEdit(model, id, [](JsonValue& o, const JsonValue& b)
+			{
+				return OverrideEdit::DeleteChild(o, b, { "Arm", "Hand" });
+			});
+		ReportJsonText(results, name + " 基準の孫", deletedGrand, ItemOf(CurrentOverrides(model, id), "Arm"),
+			R"({"name":"Arm","removedChildren":["Hand"]})");
+
+		// 消せないもの: 足した参照の子の子孫、消し済み、道筋が空
+		{
+			aq::level::LevelEditModel fresh;
+			if (!LoadChildTestModel(fresh)) { Report(results, name, false, "試験用 Level を読み込めない"); return; }
+			const uint32_t  freshId = IdOf(fresh, T17_TREE_REF_NAME);
+			const JsonValue before  = fresh.ToJson();
+			const bool rejected = !ExecuteChildEdit(fresh, freshId, [](JsonValue& o, const JsonValue& b)
+				{
+					return OverrideEdit::DeleteChild(o, b, { "AddedRefRenamed", "ChildA" });
+				}) && !ExecuteChildEdit(fresh, freshId, [](JsonValue& o, const JsonValue& b)
+				{
+					return OverrideEdit::DeleteChild(o, b, {});
+				});
+			ReportOnFailure(results, name + " 消せないものは false", rejected && JsonEqualsExact(before, fresh.ToJson()),
+				rejected ? "モデルが変わった" : "true を返した");
+		}
+
+		// RefFull: 足した ChildNew を消し、消されていた ChildB を戻し、基準の ChildA を消す
+		{
+			aq::level::LevelEditModel value;
+			if (!LoadValueTestModel(value)) { Report(results, name, false, "試験用 Level を読み込めない"); return; }
+			const uint32_t fullId = IdOf(value, VALUE_REF_FULL_NAME);
+			const bool edited = ExecuteChildEdit(value, fullId, [](JsonValue& o, const JsonValue& b)
+				{
+					return OverrideEdit::DeleteChild(o, b, { "ChildNew" }) && OverrideEdit::RestoreChild(o, b, {}, "ChildB")
+						&& OverrideEdit::DeleteChild(o, b, { "ChildA" });
+				});
+			const JsonValue overrides = CurrentOverrides(value, fullId);
+			ReportOnFailure(results, name + " RefFull", edited && !overrides.Contains("children")
+				&& overrides["removedChildren"].Size() == 1 && overrides["removedChildren"][0].AsString() == "ChildA"
+				&& TreeOutline(ResolvedTreeOf(value, fullId)) == "RefFullRenamed(ChildB)",
+				StringifyOneLine(overrides) + " / " + TreeOutline(ResolvedTreeOf(value, fullId)));
+		}
+	}
+
+
+	/** T17 (b) 子の操作の SetOverridesCommand の実行・取り消し・やり直し(RefFull・TreeRef) */
+	void RunChildUndoTest(TestResults& results)
+	{
+		using editor::OverrideEdit;
+		const std::string name = "T17 (b) 子の操作の Undo";
+
+		struct UndoCase
+		{
+			const char*                                         label;
+			bool                                                useChildLevel;   // true = T17_Children の TreeRef、false = T6_Overrides の RefFull
+			std::function<bool(JsonValue&, const JsonValue&)>   edit;
+		};
+		const JsonValue transform = ParseJsonText(R"({"position":[0,0,0]})");
+		const UndoCase cases[] = {
+			{ "孫の値",           true,  [](JsonValue& o, const JsonValue& b) { return OverrideEdit::SetChildField(o, b, { "Arm", "Hand" }, "Transform", ParseJsonText(R"({"position":[3,3,3]})")); } },
+			{ "子を足す",         true,  [transform](JsonValue& o, const JsonValue& b) { return OverrideEdit::AddChild(o, b, { "AddedInline" }, transform); } },
+			{ "基準の子を消す",   true,  [](JsonValue& o, const JsonValue& b) { return OverrideEdit::DeleteChild(o, b, { "Arm" }); } },
+			{ "RefFull の ChildA の値", false, [](JsonValue& o, const JsonValue& b) { return OverrideEdit::SetChildField(o, b, { "ChildA" }, "Transform", ParseJsonText(R"({"scale":[2,2,2]})")); } },
+			{ "RefFull の ChildB を戻す", false, [](JsonValue& o, const JsonValue& b) { return OverrideEdit::RestoreChild(o, b, {}, "ChildB"); } },
+			{ "RefFull の ChildNew を消す", false, [](JsonValue& o, const JsonValue& b) { return OverrideEdit::DeleteChild(o, b, { "ChildNew" }); } },
+		};
+		for (const UndoCase& c : cases) {
+			aq::level::LevelEditModel model;
+			const bool loaded = c.useChildLevel ? LoadChildTestModel(model) : LoadValueTestModel(model);
+			if (!loaded) { Report(results, name, false, "試験用 Level を読み込めない"); return; }
+			const uint32_t  id   = IdOf(model, c.useChildLevel ? T17_TREE_REF_NAME : VALUE_REF_FULL_NAME);
+			const JsonValue base = BaseTreeOf(model, id);
+			const auto      edit = c.edit;
+			editor::SetOverridesCommand command(id, [edit, base](JsonValue& overrides)
+				{
+					return edit(overrides, base);
+				}, editor::SetOverridesCommand::NAME_SET_FIELD);
+			CheckUndoRedo(results, name + " " + c.label, model, command);
+		}
+	}
+
+
+	/**
+	 * T17 Prefab 参照ノードの override の編集(Debug)
 	 *
+	 * (a)(E12a)根のコンポーネントの override、(b)(E12b)子の override。
 	 * Editor の OverrideEdit.cpp と Commands/OverrideCommands.cpp を直接コンパイルして試す(画面も Engine も作らない。
 	 * drawEditPtr の矩形の出力だけは T4 / T5 と同じ画面無しの ImGui を使う)
 	 */
@@ -6112,6 +6629,13 @@ namespace
 		RunOverrideResolveTest(results);
 		RunOverrideNestedKeyTest(results);
 		RunDrawEditRectsTest(results);
+
+		RunChildStateTest(results);
+		RunChildValueTest(results);
+		RunChildComponentTest(results);
+		RunChildAddTest(results);
+		RunChildDeleteTest(results);
+		RunChildUndoTest(results);
 	}
 #endif
 
@@ -6170,7 +6694,7 @@ namespace
 #ifdef AQ_DEBUG_IMGUI
 		RunReferenceOverrideTests(results);
 #else
-		std::printf("        T17 (a): AQ_DEBUG_IMGUI が無い構成(Release)なので行わない(LevelEditModel が無い)\n");
+		std::printf("        T17 (a) / (b): AQ_DEBUG_IMGUI が無い構成(Release)なので行わない(LevelEditModel が無い)\n");
 #endif
 
 		std::printf("[selftest] PASS %u / FAIL %u / XFAIL %u / XPASS %u\n",

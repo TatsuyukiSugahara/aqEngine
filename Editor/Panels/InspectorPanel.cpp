@@ -27,6 +27,9 @@ namespace editor
 		/** 失敗の表示色 */
 		static constexpr ImVec4 ERROR_TEXT_COLOR = ImVec4(1.0f, 0.4f, 0.4f, 1.0f);
 
+		/** 読み取り専用の仮想の子の表示色(エディタ E12b) */
+		static constexpr ImVec4 READ_ONLY_TEXT_COLOR = ImVec4(1.0f, 0.8f, 0.3f, 1.0f);
+
 		/** override の印の色(青)と、印の帯の幅・帯とフィールドの矩形の間(エディタ E12a) */
 		static constexpr ImVec4 OVERRIDE_MARK_COLOR   = ImVec4(0.30f, 0.60f, 1.0f, 1.0f);
 		static constexpr float  OVERRIDE_STRIPE_WIDTH = 3.0f;
@@ -101,12 +104,13 @@ namespace editor
 			} else if (model == nullptr) {
 				ImGui::TextUnformatted("Level editor is not available");
 			} else {
+				// 仮想の子を選んでいるときは、親の参照ノードと道筋で指す(エディタ E12b)
 				const uint32_t                 nodeId = context.GetSelectedId();
 				const aq::ecs::PrefabEditNode* node   = (nodeId != 0) ? model->FindNode(nodeId) : nullptr;
 				if (node == nullptr) {
 					ImGui::TextUnformatted("No selection");
 				} else {
-					DrawNode(context, *model, *node, nodeId);
+					DrawNode(context, *model, *node, nodeId, context.GetSelectedChildPath());
 				}
 			}
 		}
@@ -129,9 +133,15 @@ namespace editor
 
 
 	void InspectorPanel::DrawNode(EditorContext& context, const aq::level::LevelEditModel& model, const aq::ecs::PrefabEditNode& node,
-	                              const uint32_t nodeId)
+	                              const uint32_t nodeId, const std::vector<std::string>& childPath)
 	{
 		drawnNodeId_ = nodeId;
+
+		// 同じ参照ノードの別の仮想の子へ選択が移ったら、前の子の開いている操作はもう描かれない。写しを作り直す前に捨てる
+		if (!openEdits_.empty() && copiesNodeId_ == nodeId && copiesPath_ != childPath) {
+			openEdits_.clear();
+			copiesValid_ = false;
+		}
 
 		// 選択が変わったら、前のノードの開いている操作はもう描かれない。写しを作り直す前に捨てる
 		const bool hasOtherNodeEdit = std::any_of(openEdits_.begin(), openEdits_.end(), [nodeId](const OpenEdit& edit)
@@ -148,28 +158,43 @@ namespace editor
 
 		// 写しは選択が変わった・モデルが変わったときだけ作り直す(参照ノードはファイルを読むので毎フレームは解決しない)。
 		// 操作が開いている間は作り直さない(写しを書き換えている最中なので、作り直すと操作の途中の値と控えが食い違う)
-		const bool needsRebuild = !copiesValid_ || copiesNodeId_ != nodeId || copiesVersion_ != context.GetVersion();
+		const bool needsRebuild = !copiesValid_ || copiesNodeId_ != nodeId || copiesPath_ != childPath || copiesVersion_ != context.GetVersion();
 		if (needsRebuild && openEdits_.empty()) {
-			RebuildCopies(context, model, node, nodeId);
+			RebuildCopies(context, model, node, nodeId, childPath);
 		}
 
 		const bool isReference = !node.prefabRef.empty();
+		const bool isVirtual   = !childPath.empty();
+		const bool isCurrent   = copiesNodeId_ == nodeId && copiesPath_ == childPath;
 
-		// 別のノードの同じフィールドと ID が重ならないように、ノード ID の下で描く
+		// 別のノードの同じフィールドと ID が重ならないように、ノード ID(仮想の子は道筋も)の下で描く
 		ImGui::PushID(static_cast<int>(nodeId));
+		for (const std::string& name : childPath) {
+			ImGui::PushID(name.c_str());
+		}
 
-		DrawName(context, node, nodeId);
+		if (!isVirtual) {
+			DrawName(context, node, nodeId);
+		} else {
+			// 仮想の子の名前は変えさせない(名前で override の項目と結ぶので、変えると patch が別の子へ当たる)
+			ImGui::LabelText("Name", "%s", childPath.back().c_str());
+			ImGui::LabelText("Child of", "%s", node.name.c_str());
+		}
 		if (isReference) {
 			// 参照先の差し替えはまだ作っていないので、読み取り専用で出す
 			ImGui::LabelText("Prefab", "%s", node.prefabRef.c_str());
-			// 参照ノード全体の Revert All は、この見出しの右クリックに出す(写しが今のノードのものになってから)
-			if (copiesNodeId_ == nodeId && !resolveFailed_) {
+			// 参照ノード全体の Revert All は、この見出しの右クリックに出す(写しが今のノードのものになってから。仮想の子には出さない)
+			if (!isVirtual && isCurrent && !resolveFailed_) {
 				DrawReferenceContext(context, nodeId);
 			}
 		}
+		if (isCurrent && !resolveFailed_ && targetReadOnly_) {
+			ImGui::TextColored(READ_ONLY_TEXT_COLOR, "Read only");
+			ImGui::TextWrapped("%s", readOnlyReason_.c_str());
+		}
 		ImGui::Separator();
 
-		if (copiesNodeId_ != nodeId) {
+		if (!isCurrent) {
 			// 写しが別のノードのもの(作り直しを待っている)なら中身を出さない
 			ImGui::TextDisabled("Loading...");
 		} else if (isReference && resolveFailed_) {
@@ -179,14 +204,20 @@ namespace editor
 			}
 		} else {
 			DrawComponents(context, node, nodeId);
-			// 参照ノードのコンポーネントの追加・削除・復元は override の編集になる(SetOverridesCommand。エディタ E12a)
-			ImGui::Separator();
-			DrawAddComponent(context, node, nodeId);
+			// 参照ノードのコンポーネントの追加・削除・復元は override の編集になる(SetOverridesCommand。エディタ E12a / E12b)
+			if (!targetReadOnly_) {
+				ImGui::Separator();
+				DrawAddComponent(context, node, nodeId);
+			}
 			if (isReference) {
 				DrawRemovedComponents(context, nodeId);
+				DrawRemovedChildren(context, nodeId);
 			}
 		}
 
+		for (size_t i = 0; i < childPath.size(); ++i) {
+			ImGui::PopID();
+		}
 		ImGui::PopID();
 	}
 
@@ -281,7 +312,10 @@ namespace editor
 					// 参照ノードはフィールドの矩形も受け取り、override の印と右クリックの Revert に使う。実体ノードは受け取らない
 					events.clear();
 					std::vector<aq::ecs::FieldItemRect> rects;
+					// 読み取り専用の仮想の子は無効の状態で描く(操作にならないので編集イベントは出ない)
+					ImGui::BeginDisabled(targetReadOnly_);
 					meta->drawEditPtr(copy.data.Get(), events, isReference ? &rects : nullptr);
+					ImGui::EndDisabled();
 					drawnTypes_.push_back(copy.typeName);
 					if (isReference) {
 						DrawFieldMarks(context, nodeId, copy.typeName, rects);
@@ -338,17 +372,19 @@ namespace editor
 					context.Submit(std::make_unique<AddComponentCommand>(nodeId, meta.typeName));
 					continue;
 				}
-				// 参照ノード: 既定値を serializePtr した全フィールドを override の components に書く(基準に無い型なので Merge でも置き換えでも同じ)
+				// 参照ノード: 既定値を serializePtr した全フィールドを override の components に書く(基準に無い型なので Merge でも置き換えでも同じ)。
+				// 仮想の子は道筋の先の項目に書く(override で足した子は項目の components へ直接)
 				aq::util::JsonValue defaults;
 				{
 					aq::ecs::AlignedStorage storage(type);
 					meta.serializePtr(storage.Get(), defaults);
 				}
 				const std::string typeName = meta.typeName;
-				context.Submit(std::make_unique<SetOverridesCommand>(nodeId, [typeName, defaults](aq::util::JsonValue& overrides)
+				SubmitOverrideEdit(context, nodeId, SetOverridesCommand::NAME_ADD_COMPONENT,
+					[typeName, defaults](aq::util::JsonValue& overrides, const aq::util::JsonValue& base, const std::vector<std::string>& path)
 					{
-						return OverrideEdit::AddComponent(overrides, typeName, defaults);
-					}, SetOverridesCommand::NAME_ADD_COMPONENT));
+						return OverrideEdit::AddChildComponent(overrides, base, path, typeName, defaults);
+					});
 			}
 			ImGui::EndMenu();
 		}
@@ -399,25 +435,30 @@ namespace editor
 	void InspectorPanel::DrawReferenceComponentContext(EditorContext& context, const uint32_t nodeId, const std::string& typeName,
 	                                                   const aq::ecs::ComponentMeta* meta)
 	{
-		// Transform などの自動で付く型(addable == false)と登録されていない型は、実体ノードと同じく取り外しを出さない
-		const bool isOverridden = OverrideEdit::IsComponentOverridden(overrides_, typeName);
+		// 読み取り専用の仮想の子には出さない
+		if (targetReadOnly_) return;
+
+		// Transform などの自動で付く型(addable == false)と登録されていない型は、実体ノードと同じく取り外しを出さない。
+		// override で足した子(項目そのものが実体)には戻す先が無いので Revert を出さない
+		const bool isOverridden = !targetIsAdded_ && OverrideEdit::IsComponentOverridden(overrides_, typeName);
 		const bool canRemove    = (meta != nullptr) && meta->addable;
 		if (!isOverridden && !canRemove) return;
 		if (!ImGui::BeginPopupContextItem("ComponentContext")) return;
 
 		if (ImGui::MenuItem("Revert", nullptr, false, isOverridden)) {
-			context.Submit(std::make_unique<SetOverridesCommand>(nodeId, [typeName](aq::util::JsonValue& overrides)
+			SubmitOverrideEdit(context, nodeId, SetOverridesCommand::NAME_REVERT_OVERRIDE,
+				[typeName](aq::util::JsonValue& overrides, const aq::util::JsonValue& base, const std::vector<std::string>& path)
 				{
-					return OverrideEdit::RevertComponent(overrides, typeName);
-				}, SetOverridesCommand::NAME_REVERT_OVERRIDE));
+					return OverrideEdit::RevertChildComponent(overrides, base, path, typeName);
+				});
 		}
 		if (canRemove && ImGui::MenuItem("Remove Component")) {
-			// 基準にある型は removedComponents に足す。足した型は override から消すだけ
-			const bool inBase = IsInBase(typeName);
-			context.Submit(std::make_unique<SetOverridesCommand>(nodeId, [typeName, inBase](aq::util::JsonValue& overrides)
+			// 基準にある型は removedComponents に足す。足した型は override から消すだけ(基準にあるかは変換が基準の木で決める)
+			SubmitOverrideEdit(context, nodeId, SetOverridesCommand::NAME_REMOVE_COMPONENT,
+				[typeName](aq::util::JsonValue& overrides, const aq::util::JsonValue& base, const std::vector<std::string>& path)
 				{
-					return OverrideEdit::RemoveComponent(overrides, typeName, inBase);
-				}, SetOverridesCommand::NAME_REMOVE_COMPONENT));
+					return OverrideEdit::RemoveChildComponent(overrides, base, path, typeName);
+				});
 		}
 		ImGui::EndPopup();
 	}
@@ -426,8 +467,12 @@ namespace editor
 	void InspectorPanel::DrawFieldMarks(EditorContext& context, const uint32_t nodeId, const std::string& typeName,
 	                                    const std::vector<aq::ecs::FieldItemRect>& rects)
 	{
-		// addedComponents の型は型ごとの置き換えなので、すべてのキーに帯を出すが、フィールドの Revert は出さない(コンポーネント単位で戻す)
-		const bool  canRevertField = !OverrideEdit::IsInAddedComponents(overrides_, typeName);
+		// override で足した子は全体が override なので、フィールドの印は出さない(見出しの (added) だけ)
+		if (targetIsAdded_) return;
+
+		// addedComponents の型は型ごとの置き換えなので、すべてのキーに帯を出すが、フィールドの Revert は出さない(コンポーネント単位で戻す)。
+		// 読み取り専用の仮想の子も Revert は出さない
+		const bool  canRevertField = !targetReadOnly_ && !OverrideEdit::IsInAddedComponents(overrides_, typeName);
 		const ImU32 stripeColor    = ImGui::GetColorU32(OVERRIDE_MARK_COLOR);
 		ImDrawList* drawList       = ImGui::GetWindowDrawList();
 		const bool  pressed        = ImGui::IsMouseClicked(ImGuiMouseButton_Right);
@@ -476,10 +521,11 @@ namespace editor
 			const std::string label = "Revert " + popupField_.key;
 			if (ImGui::MenuItem(label.c_str())) {
 				const std::string key = popupField_.key;
-				context.Submit(std::make_unique<SetOverridesCommand>(nodeId, [typeName, key](aq::util::JsonValue& overrides)
+				SubmitOverrideEdit(context, nodeId, SetOverridesCommand::NAME_REVERT_OVERRIDE,
+					[typeName, key](aq::util::JsonValue& overrides, const aq::util::JsonValue& base, const std::vector<std::string>& path)
 					{
-						return OverrideEdit::RevertField(overrides, typeName, key);
-					}, SetOverridesCommand::NAME_REVERT_OVERRIDE));
+						return OverrideEdit::RevertChildField(overrides, base, path, typeName, key);
+					});
 			}
 		}
 		ImGui::EndPopup();
@@ -488,6 +534,8 @@ namespace editor
 
 	void InspectorPanel::DrawRemovedComponents(EditorContext& context, const uint32_t nodeId)
 	{
+		// override で足した子の項目の removedComponents は解決で読まれないので出さない
+		if (targetIsAdded_) return;
 		const std::vector<std::string> removed = OverrideEdit::GetRemovedComponents(overrides_);
 		if (removed.empty()) return;
 
@@ -499,14 +547,54 @@ namespace editor
 			ImGui::PushID(typeName.c_str());
 			ImGui::TextUnformatted(LabelOf(registry.Find(typeName), typeName));
 			ImGui::SameLine();
+			ImGui::BeginDisabled(targetReadOnly_);
 			if (ImGui::SmallButton("Restore")) {
-				context.Submit(std::make_unique<SetOverridesCommand>(nodeId, [typeName](aq::util::JsonValue& overrides)
+				SubmitOverrideEdit(context, nodeId, SetOverridesCommand::NAME_RESTORE_COMPONENT,
+					[typeName](aq::util::JsonValue& overrides, const aq::util::JsonValue& base, const std::vector<std::string>& path)
 					{
-						return OverrideEdit::RestoreComponent(overrides, typeName);
-					}, SetOverridesCommand::NAME_RESTORE_COMPONENT));
+						return OverrideEdit::RestoreChildComponent(overrides, base, path, typeName);
+					});
 			}
+			ImGui::EndDisabled();
 			ImGui::PopID();
 		}
+	}
+
+
+	void InspectorPanel::DrawRemovedChildren(EditorContext& context, const uint32_t nodeId)
+	{
+		if (removedChildren_.empty()) return;
+
+		ImGui::Separator();
+		if (!ImGui::CollapsingHeader("Removed children")) return;
+
+		for (const std::string& name : removedChildren_) {
+			ImGui::PushID(name.c_str());
+			ImGui::TextUnformatted(name.c_str());
+			ImGui::SameLine();
+			ImGui::BeginDisabled(targetReadOnly_);
+			if (ImGui::SmallButton("Restore")) {
+				SubmitOverrideEdit(context, nodeId, SetOverridesCommand::NAME_RESTORE_CHILD,
+					[name](aq::util::JsonValue& overrides, const aq::util::JsonValue& base, const std::vector<std::string>& path)
+					{
+						return OverrideEdit::RestoreChild(overrides, base, path, name);
+					});
+			}
+			ImGui::EndDisabled();
+			ImGui::PopID();
+		}
+	}
+
+
+	void InspectorPanel::SubmitOverrideEdit(EditorContext& context, const uint32_t nodeId, const char* commandName, const OverrideEditFn& edit)
+	{
+		// 道筋の段の種類(基準にある子か、override で足した子か)は基準の木で決めるので、写しを作ったときの基準の木と道筋を変換に持たせる
+		const aq::util::JsonValue      base = baseTree_;
+		const std::vector<std::string> path = copiesPath_;
+		context.Submit(std::make_unique<SetOverridesCommand>(nodeId, [edit, base, path](aq::util::JsonValue& overrides)
+			{
+				return edit(overrides, base, path);
+			}, commandName));
 	}
 
 
@@ -516,17 +604,24 @@ namespace editor
 	}
 
 
-	void InspectorPanel::RebuildCopies(const EditorContext& context, const aq::level::LevelEditModel& model,
-	                                   const aq::ecs::PrefabEditNode& node, const uint32_t nodeId)
+	void InspectorPanel::RebuildCopies(EditorContext& context, const aq::level::LevelEditModel& model,
+	                                   const aq::ecs::PrefabEditNode& node, const uint32_t nodeId, const std::vector<std::string>& childPath)
 	{
+		(void)model;
 		copies_.clear();
 		copiesNodeId_  = nodeId;
+		copiesPath_    = childPath;
 		copiesVersion_ = context.GetVersion();
 		copiesValid_   = true;
 		resolveFailed_ = false;
 		resolveError_.clear();
 		overrides_      = aq::util::JsonValue::MakeObject();
 		baseComponents_ = aq::util::JsonValue::MakeObject();
+		baseTree_       = aq::util::JsonValue::MakeObject();
+		targetIsAdded_  = false;
+		targetReadOnly_ = false;
+		readOnlyReason_.clear();
+		removedChildren_.clear();
 
 		const aq::ecs::ComponentRegistry& registry = aq::ecs::ComponentRegistry::Get();
 
@@ -554,28 +649,33 @@ namespace editor
 			return;
 		}
 
-		// 参照ノード: 参照先の展開と override の適用を済ませた値から作る(ファイルを読むので作り直すときだけ)
-		aq::util::JsonValue resolved;
-		std::string         error;
-		if (!model.ResolveReferenceComponents(nodeId, resolved, &error)) {
+		// 参照ノード: 参照先の展開と override の適用を済ませた木から作る。木は EditorContext が版番号ごとに 1 回だけ解決する
+		// (ファイルを毎フレーム読まない。ヒエラルキーと共有する)
+		const EditorContext::ReferenceTree* tree = context.GetReferenceTree(nodeId);
+		if (tree == nullptr || !tree->ok) {
 			resolveFailed_ = true;
-			resolveError_  = error;
+			resolveError_  = (tree != nullptr) ? tree->error : std::string();
 			return;
 		}
 
-		// 印と元に戻すための override と、基準(override を当てる前の値)。基準もファイルを読むので作り直すときだけ取る
-		if (!model.GetReferenceOverrides(nodeId, overrides_)) {
-			overrides_ = aq::util::JsonValue::MakeObject();
-		}
-		aq::util::JsonValue baseNode;
-		if (!model.ResolveReferenceBase(nodeId, baseNode, &error)) {
+		// 道筋の先の子(空なら参照ノードそのもの)の、印と元に戻すための patch の項目と、基準(override を当てる前の値)
+		const OverrideEdit::ChildState state = OverrideEdit::GetChildState(tree->overrides, tree->base, tree->resolved, childPath);
+		if (!state.found) {
 			resolveFailed_ = true;
-			resolveError_  = error;
+			resolveError_  = "The child is not in the resolved prefab";
 			return;
 		}
-		if (baseNode["components"].IsObject()) {
-			baseComponents_ = baseNode["components"];
+		overrides_       = state.patch.IsObject() ? state.patch : aq::util::JsonValue::MakeObject();
+		baseTree_        = tree->base;
+		targetIsAdded_   = state.isAdded;
+		targetReadOnly_  = state.readOnly;
+		readOnlyReason_  = state.readOnlyReason;
+		removedChildren_ = OverrideEdit::GetRemovedChildren(state);
+		if (state.baseNode["components"].IsObject()) {
+			baseComponents_ = state.baseNode["components"];
 		}
+		const aq::util::JsonValue resolved = state.resolvedNode["components"].IsObject()
+			? state.resolvedNode["components"] : aq::util::JsonValue::MakeObject();
 
 		// 並びは登録順にする(解決結果のオブジェクトは順序を持たないので、フレームごとに並びが変わらないように)
 		std::vector<std::string> usedTypeNames;
@@ -654,13 +754,15 @@ namespace editor
 				if (!isReference) {
 					context.Submit(std::make_unique<SetFieldCommand>(nodeId, typeName, event.key, event.value));
 				} else {
-					// 参照ノードは override の JSON を書き換える(付け替えの経路を使わないので、Undo は操作の前の JSON に戻すだけになる)
-					const std::string         key   = event.key;
-					const aq::util::JsonValue value = event.value;
-					context.Submit(std::make_unique<SetOverridesCommand>(nodeId, [typeName, key, value](aq::util::JsonValue& overrides)
+					// 参照ノードは override の JSON を書き換える(付け替えの経路を使わないので、Undo は操作の前の JSON に戻すだけになる)。
+					// 仮想の子は道筋の先の項目に書く
+					aq::util::JsonValue fields = aq::util::JsonValue::MakeObject();
+					fields.Set(event.key, event.value);
+					SubmitOverrideEdit(context, nodeId, SetOverridesCommand::NAME_SET_FIELD,
+						[typeName, fields](aq::util::JsonValue& overrides, const aq::util::JsonValue& base, const std::vector<std::string>& path)
 						{
-							return OverrideEdit::SetField(overrides, typeName, key, value);
-						}, SetOverridesCommand::NAME_SET_FIELD));
+							return OverrideEdit::SetChildField(overrides, base, path, typeName, fields);
+						});
 				}
 				// 次のフレームに反映後のモデルから作り直す(コマンドが失敗しても、写しに確定していない値を残さない)
 				copiesValid_ = false;

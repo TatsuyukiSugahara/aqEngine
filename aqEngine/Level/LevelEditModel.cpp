@@ -828,6 +828,31 @@ namespace aq
 		}
 
 
+		bool LevelEditModel::ResolveReferenceTree(const uint32_t id, util::JsonValue& outNode, std::string* error) const
+		{
+			const ecs::PrefabEditNode* node = FindNode(id);
+			if (!node || node->prefabRef.empty()) {
+				SetError(error, "参照ノードではない");
+				return false;
+			}
+
+			// ResolveReferenceComponents と同じく、直接の参照先だけを先に確かめる（途中の失敗は空の結果になるため）
+			const std::string refPath = JoinReferencePath(baseDir_, node->prefabRef);
+			if (util::JsonParser::ParseFile(refPath.c_str()).IsNull()) {
+				SetError(error, "参照先を読めない: " + refPath);
+				return false;
+			}
+
+			const ecs::Prefab prefab = ecs::PrefabSerializer::FromJson(ecs::PrefabNodeToJson(*node), baseDir_.c_str());
+			if (!prefab.IsValid()) {
+				SetError(error, "参照先を解決できない: " + refPath);
+				return false;
+			}
+			outNode = NodeDataToJson(prefab.Data()->root);
+			return true;
+		}
+
+
 		void LevelEditModel::AssignId(ecs::PrefabEditNode& node)
 		{
 			if (node.editId == 0) { node.editId = nextEditId_++; }

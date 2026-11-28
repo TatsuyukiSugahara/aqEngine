@@ -27,6 +27,9 @@ namespace editor
 		static constexpr const char* NAME_ADD_COMPONENT     = "Add Component";
 		static constexpr const char* NAME_REMOVE_COMPONENT  = "Remove Component";
 		static constexpr const char* NAME_RESTORE_COMPONENT = "Restore Component";
+		static constexpr const char* NAME_ADD_CHILD         = "Add Child";
+		static constexpr const char* NAME_DELETE_CHILD      = "Delete Child";
+		static constexpr const char* NAME_RESTORE_CHILD     = "Restore Child";
 
 
 	private:

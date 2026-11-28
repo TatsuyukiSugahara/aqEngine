@@ -148,7 +148,8 @@ namespace editor
 		isOverGizmo_ = false;
 
 		const aq::level::LevelEditModel* model = context.GetModel();
-		const uint32_t           selectedId = context.GetSelectedId();
+		// 仮想の子を選んでいるときはギズモを出さない(シーンビューの対応表は参照ノード全体に結んでいる。エディタ E12b)
+		const uint32_t           selectedId = context.IsVirtualChildSelected() ? 0 : context.GetSelectedId();
 		const aq::level::LevelId previewId  = (model != nullptr) ? model->GetPreviewLevelId() : aq::level::LevelId();
 		const uint32_t           version    = context.GetVersion();
 

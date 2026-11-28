@@ -157,6 +157,20 @@ E12 を 3 段に分ける。**E12a: 根のコンポーネントの override**(�
   - ギズモは参照ノードの Transform の有無だけを解決済みの値から取る。ドラッグの開始の値はエンティティから取ったまま(エンティティは同じ解決済みの値から作られ、取り消しは override の JSON ごと戻すので値は使わない)。
   - T17 の試験データ(`TestData/T17_Overrides.level.json`)は、T6 の件数を変えないよう T6 の走査から外した(名前が `T17_` で始まるファイル)。
 
+## E12b の結果(2026-11-28、Windows 機)
+
+- 確認したこと: ReflectionTest が Debug 585/585、Release 185/185 で PASS(T17(b) は Debug のみで 53 件。T17(a) の 68 件と T6 の 22 件は変わらない)。Editor の 2 構成と Game(D3D12 Debug)がビルドでき、警告は基準から増えない(Editor_Release の差分ビルドで PDB の型レコードの破損の警告 LNK4020 が出たが、フルリビルドで消えて基準の 17 件に戻った)。`PrefabEditNodeOps.cpp` に差分が無い。
+- **未確認**: Editor の起動・自動操作・ユーザー確認(仮想の子の表示と選択、子の追加・削除・復元の操作感)。Mac のビルド。
+- 実装で決めたこと:
+  - エンジン: `LevelEditModel::ResolveReferenceTree`(override を当てた後の木全体。`ResolveReferenceBase` と同じ `{ name, components, children }` の形)を足した。
+  - `EditorContext::GetReferenceTree(nodeId)` が解決後の木・基準の木・override をノードごとに持ち、版番号が変わったらまとめて捨てる(ファイルは版ごとに 1 回だけ読む)。選択は `SetSelectedChild`・`GetSelectedChildPath`・`IsVirtualChildSelected`。`SetSelectedId` と `ClearSelection` は道筋も外す。`ApplyPending` で道筋が解決できなくなったら選択を外す。
+  - ヒエラルキーは、エンジンの `PrefabNodeDrawTree` に参照ノードの下へ描く口が無いので、その描画とドラッグ&ドロップを `HierarchyPanel::DrawNodeTree` に写し、参照ノードの下に仮想の子を足した(`PrefabEditNodeOps.cpp` と Game.exe の v1 の UI は変えない)。同じ処理が 2 か所にあることは README の既知の課題に記録した。仮想の子を選んでいる間は、参照ノードの行を選択の色にしない。
+  - 仮想の子を選んでいる間は、ギズモは何も選んでいない扱いにする(ドラッグ中なら元の値へ戻して終える)。シーンビューのクリックは `SetSelectedId` で参照ノード全体を選ぶ。F キーの注目と選択の枠は参照ノード全体の範囲のまま。
+  - override で足した子は項目全体が override なので、見出しは `(added)`、フィールドの帯・フィールドとコンポーネントの Revert・Removed components は出さない(インラインの項目の `removedComponents` は解決で読まれない)。Remove Component は項目から型を消すだけ。
+  - 同名の兄弟は道筋が先頭の一致を指すので、どちらを選んでも両方の `[dup]` の行が選択の色になる(どちらも読み取り専用)。
+  - 消した基準の子を戻すと基準の値に戻る(消すときに外した patch は戻らない。Undo なら戻る)。
+  - 試験データ: `TestData/T17_Tree.prefab.json`(孫を持つ `Arm`、同名の `Twin` 2 つ)と `T17_Children.level.json`(`TreeRef`。基準の子への patch、足したインラインの子と孫、`overrides.name` を持つ足した参照、自分の `overrides` を持つ足した子)。
+
 ## 評価チェックリスト
 
 ### E12a 根のコンポーネントの override
@@ -170,10 +184,10 @@ E12 を 3 段に分ける。**E12a: 根のコンポーネントの override**(�
 
 ### E12b 子の override
 
-- [ ] 参照ノードの下に仮想の子が出て、選ぶとインスペクターに解決済みの値が出る
-- [ ] 子の値を変える・戻す、子のコンポーネントを足す・消す・戻す、子を足す・消す・戻すことができ、Undo で戻る
-- [ ] 同名の兄弟がある子と、override で足した参照の子は読み取り専用になる
-- [ ] T17(b) が PASS
+- [ ] 参照ノードの下に仮想の子が出て、選ぶとインスペクターに解決済みの値が出る(画面は未確認)
+- [x] 子の値を変える・戻す、子のコンポーネントを足す・消す・戻す、子を足す・消す・戻すことができ、Undo で戻る(変換とコマンドを T17(b) で確認。ヒエラルキー・インスペクターからの操作は未確認)
+- [x] 同名の兄弟がある子と、override で足した参照の子は読み取り専用になる(判定を T17(b) で確認。画面の表示は未確認)
+- [x] T17(b) が PASS
 
 ### E12c Prefab への適用
 
