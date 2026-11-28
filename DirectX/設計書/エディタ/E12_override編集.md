@@ -1,6 +1,6 @@
 # aqEngine エディタ E12: Prefab 参照ノードの override の編集
 
-> 対象コミット: ff139ec / 最終更新: 2026-11-27(新規。詳細設計)
+> 対象コミット: ff139ec / 最終更新: 2026-11-28(E12a の実装で、フィールドの矩形を受け取る口が無いと分かり、2. に `drawEditPtr` の `outRects` を足した。ユーザー決定で設計どおりのフィールドの帯にする)
 > 全体の構成・到達点・フェーズ一覧は [エディタ全体設計](../エディタ全体設計.md)。override の形式と解決の正本は [Prefab設計](../Prefab設計.md) と [Level設計](../Level設計.md) 16 章(R2)。本書はエディタ(Editor)の操作だけを書く。
 
 E11 まで実装済み(E9〜E11 の起動・確認は後回し。ユーザー決定)。Mac 機で設計した。もとの計画の E12(override の編集 UI・アセット GUID・Python)は大きさが違うので、**override の編集を E12、アセット GUID を E13、Python を E14 に分ける**(2026-11-27。まとめのフェーズ一覧を直す)。
@@ -43,6 +43,8 @@ E12 を 3 段に分ける。**E12a: 根のコンポーネントの override**(�
 - インスペクターの写しを作るとき(版番号が変わったとき)に、`GetReferenceOverrides` で override の JSON を取り、フィールドごとに「override されているか」を決める: `components.<型>.<キー>` があるか、`addedComponents.<型>` があれば(型ごと置き換え)その型のすべてのキー。
 - 判定は「保存される override に書かれているか」で行い、値が基準と同じかどうかでは決めない(基準と同じ値の override も「override されている」と見える。消すには元に戻す)。
 - 表示: override されているフィールドの左に細い色の帯(青)を描き、コンポーネントの見出しに `(overridden)` を付ける。override だけにある型(基準に無く、足した型)の見出しには `(added)` を付ける。帯はフィールドの矩形(`ImGuiEditEventVisitor::itemRects` と同じ記録の仕組みを使う)に合わせる。
+- **フィールドの矩形を受け取る口(エンジン。2026-11-28 追記)**: `ComponentMeta::drawEditPtr` は中で `ImGuiEditEventVisitor` を作って捨てるので、今は矩形を外から受け取れない(実装で判明)。`drawEditPtr` の引数に `std::vector<FieldItemRect>* outRects` を足す(`std::function` なので省略はできず、呼び出し側が明示する。`nullptr` なら記録しない。今までと同じ)。`outRects` があれば Visitor の `recordItemRects` を立て、`itemRects` を末尾に足す。作っているのは `ComponentRegistry.cpp` の `FillReflectPtrFns` の 1 つのラムダだけで、呼んでいるのは Editor の `InspectorPanel` だけ(Game.exe の v1 の UI は `drawInspectorPtr` を使う)。`ComponentRegistry.h` には `FieldItemRect` の前方宣言を足す。各コンポーネントの登録は変えない。
+- 帯の位置: 矩形の左端から `間隔 + 帯の幅` だけ左(ウィンドウの余白の中)に、矩形の高さで描く。
 - フィールドのキーは `Reflect` の永続キー(トップレベル)単位。入れ子のオブジェクトの中のキー単位の印は付けない(今の Reflect の永続キーはトップレベルだけ。T17 で今の登録済みの型に入れ子のキーが無いことを確かめる)。
 
 ### 3. 元に戻す(E12a)
@@ -54,6 +56,11 @@ E12 を 3 段に分ける。**E12a: 根のコンポーネントの override**(�
 | 参照ノードの `Revert All`(見出しの右クリック) | override の `components` / `addedComponents` / `removedComponents` を消す。`name`・`children`・`removedChildren` は残す(子は E12b で個別に戻す) |
 
 - どれも `SetOverridesCommand` で、Undo で元の override に戻る。消した後の解決結果は基準の値になる。
+- フィールドの `Revert` は、フィールドの矩形(2. の口で受け取ったもの)の上で右クリックしたときに出す。ImGui の項目の右クリックではなく、次の 2 段で判定する。override されていないフィールドでは開かない。
+  - **押したとき**: 右ボタンを押したフレームに、インスペクターのウィンドウがホバーされていて、**操作中の項目が無く**(`ImGui::IsAnyItemActive()` が false)、マウスが矩形の中にある(`ImGui::IsMouseHoveringRect(min, max, true)`。クリップを考慮するので、スクロールで見出しやウィンドウの外へ隠れた部分では反応しない)なら、そのキーを控える。
+  - **離したとき**: 控えたキーがあり、まだ同じ矩形の上なら、ポップアップを開く。どちらでも控えは捨てる。
+  - ドラッグなどの操作中に右ボタンを離すと、ImGui はその操作を取り消す(`imgui_widgets.cpp` の `ShortcutsForCancel`)。押した時点で操作中の項目があれば控えないので、取り消しの右クリックでメニューは開かない(Codex レビュー 6 回目)。
+  - 見出しの右クリック(`BeginPopupContextItem` の Revert・Remove Component)は見出しの項目の上だけで、フィールドの矩形と重ならない。
 
 ### 4. コンポーネントの追加・削除・復元(E12a)
 
@@ -97,6 +104,7 @@ E12 を 3 段に分ける。**E12a: 根のコンポーネントの override**(�
 | ファイル | 新規 / 変更 | 責務 | 段 |
 |---|---|---|---|
 | `aqEngine/Level/LevelEditModel.h/.cpp` | 変更 | `GetReferenceOverrides` / `SetReferenceOverrides` / `ResolveReferenceBase` | E12a |
+| `aqEngine/ECS/ComponentRegistry.h/.cpp` | 変更 | `drawEditPtr` にフィールドの矩形の出力(`outRects`。要らなければ `nullptr` を渡す)を足す(2026-11-28 追記) | E12a |
 | `Editor/OverrideEdit.h/.cpp` | 新規 | override の JSON の変換(印の判定、元に戻す、追加・削除・復元、子の道筋、子の追加・削除・復元、空き名) | E12a / E12b |
 | `Editor/Commands/OverrideCommands.h/.cpp` | 新規 | `SetOverridesCommand` | E12a |
 | `Editor/SceneGizmo.cpp` | 変更 | 参照ノードの確定を `SetOverridesCommand` に、開始の値を解決済みの値から | E12a |
@@ -123,7 +131,7 @@ E12 を 3 段に分ける。**E12a: 根のコンポーネントの override**(�
 
 **T17(ReflectionTest。Editor の `OverrideEdit.cpp`・`OverrideCommands.cpp`・`PrefabApply.cpp` を直接コンパイルする。Debug)**
 
-- (a)(E12a)`OverrideEdit` の変換: 印の判定(`components` のキー、`addedComponents` の型)、フィールドの Revert(最後のキーで型ごと消える)、コンポーネントの Revert、Revert All(子の項目は残る)、Add / Remove / Restore Component(基準にある型・無い型・`removedComponents` の空になったらキーごと消える)。`GetReferenceOverrides` → `SetReferenceOverrides` で `ToJson` が変わらない(T6 の試験データのすべての参照ノード。名前を変えた参照ノード(`overrides.name` あり・無し)と、登録されていない型を override に持つ参照ノード(試験データに足す)を含む)。**混ぜた操作の Undo**: `RefPlain` で `Spawner.interval` を変える(`SetOverridesCommand`)→ Revert → Revert を Undo → 変更を Undo で、`ToJson` が最初と一字一句同じ。同じフレームに 2 つの `SetOverridesCommand`(別の型のフィールドの変更と Remove Component)を積んで、両方が残る。`addedComponents` の型のフィールドの変更が `addedComponents` に書かれ、解決結果に出る。`SetOverridesCommand` の実行・取り消し・やり直し。各操作の後の解決結果(`ResolveReferenceComponents`)が期待どおり(Revert で基準の値に戻る、Remove で型が消える、Restore で戻る)。`ResolveReferenceBase` が override を当てない値を返す。登録済みの型の Reflect の永続キーに入れ子のキーが無い。
+- (a)(E12a)`OverrideEdit` の変換: 印の判定(`components` のキー、`addedComponents` の型)、フィールドの Revert(最後のキーで型ごと消える)、コンポーネントの Revert、Revert All(子の項目は残る)、Add / Remove / Restore Component(基準にある型・無い型・`removedComponents` の空になったらキーごと消える)。`GetReferenceOverrides` → `SetReferenceOverrides` で `ToJson` が変わらない(T6 の試験データのすべての参照ノード。名前を変えた参照ノード(`overrides.name` あり・無し)と、登録されていない型を override に持つ参照ノード(試験データに足す)を含む)。**混ぜた操作の Undo**: `RefPlain` で `Spawner.interval` を変える(`SetOverridesCommand`)→ Revert → Revert を Undo → 変更を Undo で、`ToJson` が最初と一字一句同じ。同じフレームに 2 つの `SetOverridesCommand`(別の型のフィールドの変更と Remove Component)を積んで、両方が残る。`addedComponents` の型のフィールドの変更が `addedComponents` に書かれ、解決結果に出る。`SetOverridesCommand` の実行・取り消し・やり直し。各操作の後の解決結果(`ResolveReferenceComponents`)が期待どおり(Revert で基準の値に戻る、Remove で型が消える、Restore で戻る)。`ResolveReferenceBase` が override を当てない値を返す。登録済みの型の Reflect の永続キーに入れ子のキーが無い。**`drawEditPtr` の矩形の出力**(T4 / T5 の画面無しの ImGui で、Transform の `drawEditPtr` に `outRects` を渡すと永続キーごとに 1 つずつ矩形が出て、`nullptr` なら今までどおり何も記録しない。イベントは両方で同じ)。
 - (b)(E12b)子の道筋の解決(基準の子・override で足した子・孫・`overrides.name` を持つ足した参照の子の Delete)、足した子が `prefab` か自分の `overrides` を持つときの読み取り専用の判定、子の値の書き込みと Revert(項目が空なら消える)、子の Add / Delete / Restore(基準にある子は `removedChildren`、足した子は項目を消す)、空き名(基準・`removedChildren` と重ならない)、同名の兄弟の検出。各操作の後に `PrefabSerializer` で解決した木が期待どおり。`T6_Overrides` の `RefFull`(`ChildA` の patch・`ChildNew` の追加・`ChildB` の削除)で往復。
 - (c)(E12c)`WriteFileAtomic` に替えた `LevelEditModel::SaveFile` を使う既存の試験(T6・T7・T11・T12 の保存の往復)が同じ件数で PASS。一時フォルダの Prefab へ適用: 根の `components` に Merge・`addedComponents` の置き換え・`removedComponents` の除去、先頭のコメントと読めない型と子が残る、根が参照の Prefab・根に `overrides` がある Prefab は拒む、適用の後に履歴が空で dirty、適用後の override が消えて解決結果が適用前と同じ、`WriteFileAtomic` の書き込み。
 
@@ -137,16 +145,28 @@ E12 を 3 段に分ける。**E12a: 根のコンポーネントの override**(�
 
 起動・撮影・合成入力は、E9〜E11 と同じく後回しにする(ユーザーの指示があるまで起動しない)。
 
+## E12a の結果(2026-11-28、Windows 機)
+
+- 確認したこと: CMake(`windows-vs2026`)の ReflectionTest が Debug 532/532、Release 185/185 で PASS(T17(a) は Debug のみで 68 件。T6 は 22 件、T13 は 64 件で前と変わらない)。MSBuild の Editor(`Editor_Debug` / `Editor_Release`)と Game(D3D12 の Debug / Release)がビルドでき、警告は基準から増えない。`PrefabEditNodeOps.cpp` に差分が無い。
+- **未確認**: Editor の起動・自動操作・ユーザー確認(印の見え方、右クリックの Revert / Add / Remove / Restore の操作感)。Mac のビルド。
+- 設計からの変更(ユーザー決定。Codex レビュー 6・7 回目): 実装で `drawEditPtr` がフィールドの矩形を外へ返さないと分かり、エンジンに `outRects` を足して設計どおりのフィールドの帯にした(2. と 3.)。いったん実装した「先頭の 1 行に override されたキーを並べる」代わりの形はやめた。
+- 実装で決めたこと:
+  - `SetReferenceOverrides` は `PrefabNodeFromJson` が `overrides.name` で変える名前を使わず、ノードの名前のままにする(書き出しでは `overrides.name` はノードの名前で書かれる)。
+  - `ResolveReferenceBase` は解決した根を `{ name, components, children }` にする(`LevelEditModel.cpp` の `NodeDataToJson`)。
+  - インスペクターの帯は幅 3、フィールドとの間隔 2。ウィンドウの余白に描くので、横だけクリップを広げる(縦は今のまま)。見出しの ID は `###ComponentHeader` で固定し、印が変わっても開閉の状態を保つ。参照ノード全体の Revert All は `Prefab` の行の右クリック。
+  - ギズモは参照ノードの Transform の有無だけを解決済みの値から取る。ドラッグの開始の値はエンティティから取ったまま(エンティティは同じ解決済みの値から作られ、取り消しは override の JSON ごと戻すので値は使わない)。
+  - T17 の試験データ(`TestData/T17_Overrides.level.json`)は、T6 の件数を変えないよう T6 の走査から外した(名前が `T17_` で始まるファイル)。
+
 ## 評価チェックリスト
 
 ### E12a 根のコンポーネントの override
 
-- [ ] override されているフィールドとコンポーネントに印が付く
-- [ ] フィールド・コンポーネント・参照ノード全体の Revert で override が消え、Undo で戻る
-- [ ] 参照ノードでコンポーネントを足す・消す・戻すことができ、Undo で戻る
-- [ ] `GetReferenceOverrides` → `SetReferenceOverrides` の往復でモデルが変わらない(名前の変更・登録されていない型を含む)
-- [ ] 参照ノードの値の編集(インスペクター・ギズモ)が `SetOverridesCommand` になり、編集と Revert を混ぜた Undo で元の JSON に戻る
-- [ ] T17(a) が PASS
+- [ ] override されているフィールドとコンポーネントに印が付く(判定と `drawEditPtr` の矩形は T17(a) で確認。画面の見え方は未確認)
+- [x] フィールド・コンポーネント・参照ノード全体の Revert で override が消え、Undo で戻る(変換とコマンドを T17(a) で確認。インスペクターからの操作は未確認)
+- [x] 参照ノードでコンポーネントを足す・消す・戻すことができ、Undo で戻る(同上)
+- [x] `GetReferenceOverrides` → `SetReferenceOverrides` の往復でモデルが変わらない(名前の変更・登録されていない型を含む)
+- [x] 参照ノードの値の編集(インスペクター・ギズモ)が `SetOverridesCommand` になり、編集と Revert を混ぜた Undo で元の JSON に戻る(混ぜた Undo は T17(a)。インスペクター・ギズモの経路はコードで確認、操作は未確認)
+- [x] T17(a) が PASS
 
 ### E12b 子の override
 

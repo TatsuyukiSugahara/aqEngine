@@ -23,7 +23,11 @@
     <ClCompile Include="SceneOverlay.cpp" />
     <ClCompile Include="ScenePicker.cpp" />
     <ClCompile Include="SceneGizmo.cpp" />
+    <ClCompile Include="OverrideEdit.cpp" />
     <ClCompile Include="Commands\CompositeCommand.cpp">
+      <Filter>Commands</Filter>
+    </ClCompile>
+    <ClCompile Include="Commands\OverrideCommands.cpp">
       <Filter>Commands</Filter>
     </ClCompile>
     <ClCompile Include="Commands\NodeCommands.cpp">
@@ -66,7 +70,11 @@
     <ClInclude Include="ScenePicker.h" />
     <ClInclude Include="SceneGizmo.h" />
     <ClInclude Include="GizmoMath.h" />
+    <ClInclude Include="OverrideEdit.h" />
     <ClInclude Include="Commands\CompositeCommand.h">
+      <Filter>Commands</Filter>
+    </ClInclude>
+    <ClInclude Include="Commands\OverrideCommands.h">
       <Filter>Commands</Filter>
     </ClInclude>
     <ClInclude Include="Commands\IEditorCommand.h">

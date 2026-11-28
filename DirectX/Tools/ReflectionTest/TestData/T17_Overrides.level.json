@@ -1,0 +1,29 @@
+// T17 (a) override の編集の試験用データ(設計書/エディタ/E12_override編集.md)。参照先はすべて T6_Base.prefab.json。
+//   RenamedOverride: 外側の name と overrides.name を別にした参照ノード(読み込みは overrides.name を優先する)
+//   RenamedPlain   : 外側の name だけを参照先の根(T6Base)と別にした参照ノード(overrides.name は無い)
+//   RefUnknown     : 登録されていない型を components / addedComponents / removedComponents に持つ参照ノード
+//                    (読み込みは登録済みの型だけを編集ノードへ入れ、読めない型は overrides の生 JSON のまま保つ)
+// T6 の往復の件数を変えないため、T6 の往復(TestData の走査)の対象からは外す(名前が T17_ で始まるファイル)。
+{
+  "name": "T17_Overrides",
+  "entities": [
+    { "name": "RenamedOuter", "prefab": "T6_Base.prefab.json",
+      "overrides": {
+        "name": "RenamedOverride",
+        "components": { "Spawner": { "maxCount": 9 } }
+      } },
+    { "name": "RenamedPlain", "prefab": "T6_Base.prefab.json",
+      "overrides": {
+        "components": { "Transform": { "position": [0, 1, 0] } }
+      } },
+    { "name": "RefUnknown", "prefab": "T6_Base.prefab.json",
+      "overrides": {
+        "components": {
+          "T17UnknownComponent": { "value": 1, "list": [1, 2] },
+          "Spawner": { "interval": 4 }
+        },
+        "addedComponents": { "T17UnknownAdded": { "flag": true } },
+        "removedComponents": ["T17UnknownRemoved"]
+      } }
+  ]
+}

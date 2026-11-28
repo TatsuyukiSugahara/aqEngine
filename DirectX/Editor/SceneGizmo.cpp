@@ -4,6 +4,8 @@
 #include "GizmoMath.h"
 #include "Commands/ComponentCommands.h"
 #include "Commands/CompositeCommand.h"
+#include "Commands/OverrideCommands.h"
+#include "OverrideEdit.h"
 #include "ECS/JsonFieldVisitor.h"
 #include "Level/LevelEditModel.h"
 #include <imgui/imgui.h>
@@ -281,12 +283,19 @@ namespace editor
 		const aq::ecs::PrefabEditNode* node = model->FindNode(nodeId);
 		if (node == nullptr) return false;
 
-		// モデルの Transform の有無はここで 1 回だけ調べる(参照ノードは参照先のファイルを読むので毎フレームは呼ばない)
-		aq::util::JsonValue probe;
-		isReferenceNode_   = !node->prefabRef.empty();
-		modelHasTransform_ = model->GetComponentField(nodeId, TRANSFORM_TYPE_NAME, POSITION_KEY, probe);
+		// モデルの Transform の有無はここで 1 回だけ調べる(参照ノードは参照先のファイルを読むので毎フレームは呼ばない)。
+		// 参照ノードは解決済みの値(参照先の展開と override の適用の後)から取る(エディタ E12a)
+		isReferenceNode_ = !node->prefabRef.empty();
+		if (isReferenceNode_) {
+			aq::util::JsonValue resolved;
+			modelHasTransform_ = model->ResolveReferenceComponents(nodeId, resolved, nullptr) && resolved.Contains(TRANSFORM_TYPE_NAME);
+		} else {
+			aq::util::JsonValue probe;
+			modelHasTransform_ = model->GetComponentField(nodeId, TRANSFORM_TYPE_NAME, POSITION_KEY, probe);
+		}
 		if (isReferenceNode_ && !modelHasTransform_) {
-			// 解決した参照先に Transform が無い。override で足す経路は E12 で扱うので、このノードにはギズモを出さない
+			// 解決した参照先に Transform が無い。Transform は Add Component に出ない型(addable == false)で override でも足せないので、
+			// このノードにはギズモを出さない
 			hiddenNodeId_    = nodeId;
 			hiddenPreviewId_ = model->GetPreviewLevelId();
 			hiddenVersion_   = context.GetVersion();
@@ -362,7 +371,23 @@ namespace editor
 			return;
 		}
 
-		// 変わったキーだけを SetField にする(参照ノードは override になる)。2 つ以上なら 1 つにまとめて 1 回で積む
+		// 参照ノード: 変わったキーを 1 つの変換にまとめ、override の JSON を書き換える(エディタ E12a)。
+		// 書く場所(addedComponents か components か)は OverrideEdit::SetField が決める
+		if (isReferenceNode_) {
+			aq::util::JsonValue fields = aq::util::JsonValue::MakeObject();
+			if (positionChanged) fields.Set(POSITION_KEY, aq::ecs::ToJson(currentLocal_.position));
+			if (rotationChanged) fields.Set(ROTATION_KEY, aq::ecs::ToJson(currentLocal_.rotation));
+			if (scaleChanged)    fields.Set(SCALE_KEY,    aq::ecs::ToJson(currentLocal_.scale));
+			const bool        isSingleKey = fields.GetObject().size() == 1;
+			const std::string typeName    = TRANSFORM_TYPE_NAME;
+			context.Submit(std::make_unique<SetOverridesCommand>(nodeId, [typeName, fields](aq::util::JsonValue& overrides)
+				{
+					return OverrideEdit::SetField(overrides, typeName, fields);
+				}, isSingleKey ? SetOverridesCommand::NAME_SET_FIELD : COMPOSITE_COMMAND_NAME));
+			return;
+		}
+
+		// 実体ノード: 変わったキーだけを SetField にする。2 つ以上なら 1 つにまとめて 1 回で積む
 		std::vector<std::unique_ptr<IEditorCommand>> commands;
 		if (positionChanged) {
 			commands.push_back(std::make_unique<SetFieldCommand>(nodeId, TRANSFORM_TYPE_NAME, POSITION_KEY, aq::ecs::ToJson(currentLocal_.position)));
