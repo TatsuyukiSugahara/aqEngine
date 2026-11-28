@@ -1,6 +1,7 @@
 #include "aq.h"
 #include "SimpleJson.h"
 #include "Resource/Resource.h"
+#include <filesystem>
 #include <fstream>
 #include <cctype>
 #include <cfloat>
@@ -438,6 +439,29 @@ namespace aq
 			ofs << leadingComments;
 			ofs << Stringify(v);
 			return ofs.good();
+		}
+
+		bool JsonSerializer::WriteFileAtomic(const char* path, const JsonValue& v, std::string_view leadingComments)
+		{
+			namespace fs = std::filesystem;
+			if (path == nullptr) return false;
+
+			// 書き込み中に落ちても元のファイルが壊れないよう、一時ファイルに書いてから置き換える
+			const std::string tempPath = std::string(path) + ".tmp";
+			if (!WriteFile(tempPath.c_str(), v, leadingComments)) {
+				std::error_code removeError;
+				fs::remove(fs::path(tempPath), removeError);
+				return false;
+			}
+
+			std::error_code renameError;
+			fs::rename(fs::path(tempPath), fs::path(path), renameError);
+			if (renameError) {
+				std::error_code removeError;
+				fs::remove(fs::path(tempPath), removeError);
+				return false;
+			}
+			return true;
 		}
 
 	} // namespace util

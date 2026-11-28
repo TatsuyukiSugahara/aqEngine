@@ -2,6 +2,7 @@
 #include "EditorContext.h"
 #include "PlayModeController.h"
 #include "OverrideEdit.h"
+#include "PrefabApply.h"
 #include "Core/AppHost.h"
 #include "Level/LevelEditModel.h"
 #include "Level/LevelManager.h"
@@ -119,6 +120,14 @@ namespace editor
 	}
 
 
+	void EditorContext::RequestApplyPrefab(const uint32_t nodeId)
+	{
+		// Submit と同じく、再生中の要求は捨てる(再生中は編集モデルを変えない)
+		if (aq::AppHost::Get().GetRunMode() != aq::RunMode::Edit) return;
+		applyPrefabNodeId_ = nodeId;
+	}
+
+
 	void EditorContext::ApplyPending()
 	{
 		aq::level::LevelEditModel* model = FindModel();
@@ -129,6 +138,7 @@ namespace editor
 			historyRequest_ = HistoryRequest::None;
 			fileRequest_    = FileRequest::None;
 			fileRequestPath_.clear();
+			applyPrefabNodeId_ = 0;
 			return;
 		}
 
@@ -147,6 +157,10 @@ namespace editor
 		}
 		if (ApplyHistoryRequest(*model)) {
 			++version_;
+			needPreview = true;
+		}
+		// Prefab への適用はファイル操作の前に行う(同じフレームに開き直すと、ノード ID が新しいモデルの別のノードを指すため)
+		if (ApplyPrefabRequest(*model)) {
 			needPreview = true;
 		}
 		if (ApplyFileRequest(*model)) {
@@ -223,6 +237,31 @@ namespace editor
 		}
 
 		LogHistory(isUndo ? "undo" : "redo", name.c_str(), history_);
+		return true;
+	}
+
+
+	bool EditorContext::ApplyPrefabRequest(aq::level::LevelEditModel& model)
+	{
+		const uint32_t nodeId = applyPrefabNodeId_;
+		applyPrefabNodeId_ = 0;
+		if (nodeId == 0) return false;
+
+		// 失敗したらファイルもモデルも変わっていない。ステータスに出す(メニューバーに赤で出る)
+		std::string realPath;
+		std::string error;
+		if (!PrefabApply::Apply(model, nodeId, realPath, error)) {
+			statusMessage_ = "Apply to Prefab failed: " + error;
+			aq::StartupLog(("[editor] prefab apply failed: " + error).c_str());
+			return false;
+		}
+
+		// ファイルの書き換えは取り消せない。ファイルを戻さないまま前の操作を取り消すと、変わった Prefab を基準に古い override が戻り、
+		// 操作の前の状態に戻らないので、New / Open と同じく履歴を消す(保存の印はどの状態とも一致しなくなり、dirty になる)
+		history_.Clear();
+		++version_;
+		statusMessage_.clear();
+		aq::StartupLog(("[editor] prefab applied: " + realPath).c_str());
 		return true;
 	}
 

@@ -55,6 +55,7 @@
 #include "GizmoMath.h"                     // T16 (c)(Editor のヘッダだけ)
 #include "OverrideEdit.h"                  // T17 (a)(Editor のソースを Debug だけ直接コンパイルする)
 #include "Commands/OverrideCommands.h"
+#include "PrefabApply.h"                   // T17 (c)(Editor のソースを Debug だけ直接コンパイルする)
 #include "Component/HierarchicalTransformComponent.h"
 #include "ECS/JsonFieldVisitor.h"
 #endif
@@ -6609,10 +6610,267 @@ namespace
 	}
 
 
+	/** T17 (c) の一時フォルダの名前(一時ディレクトリの下。試験の終わりに消す) */
+	static constexpr const char* T17_APPLY_TEMP_DIR = "ReflectionTest_T17_Apply";
+
+	/** T17 (c) の試験用 Prefab の先頭のコメント(適用の後も残ること) */
+	static constexpr const char* T17_APPLY_COMMENTS = "// T17 (c) apply test prefab\n// second line\n";
+
+	/** T17 (c) の試験用 Prefab(根は実体。登録されていない型と子を持つ) */
+	static constexpr const char* T17_APPLY_BASE_JSON = R"({
+  "name": "ApplyBase",
+  "components": {
+    "Transform": { "position": [0, 0, 0] },
+    "Spawner": { "interval": 1, "maxCount": 3 },
+    "AudioListener": {},
+    "T17UnknownComponent": { "x": 1 }
+  },
+  "children": [
+    { "name": "Kid", "components": { "Transform": { "position": [0, 1, 0] } } }
+  ]
+}
+)";
+
+	/** T17 (c) の試験用 Level(A: 適用できる、B: 根が参照の Prefab、C: 根に overrides がある Prefab、D: 根の overrides が空、Solid: 実体ノード) */
+	static constexpr const char* T17_APPLY_LEVEL_JSON = R"({
+  "name": "T17_Apply",
+  "entities": [
+    { "name": "A", "prefab": "Base.prefab.json",
+      "overrides": {
+        "components": { "Spawner": { "interval": 2.5 }, "Transform": { "scale": [2, 2, 2] } },
+        "addedComponents": { "AudioSource": { "volume": 0.5 } },
+        "removedComponents": ["AudioListener"],
+        "children": [ { "name": "Kid", "components": { "Transform": { "position": [0, 5, 0] } } } ]
+      } },
+    { "name": "B", "prefab": "RootRef.prefab.json", "overrides": { "components": { "Spawner": { "interval": 9 } } } },
+    { "name": "C", "prefab": "RootOverrides.prefab.json", "overrides": { "components": { "Transform": { "scale": [3, 3, 3] } } } },
+    { "name": "D", "prefab": "EmptyOverrides.prefab.json" },
+    { "name": "Solid", "components": { "Transform": {} } }
+  ]
+}
+)";
+
+
+	/** text をそのままファイルへ書く(バイナリ。改行を変えない) */
+	bool WriteTextFile(const std::filesystem::path& path, const std::string& text)
+	{
+		std::ofstream ofs(path, std::ios::out | std::ios::trunc | std::ios::binary);
+		if (!ofs.is_open()) return false;
+		ofs << text;
+		return ofs.good();
+	}
+
+
+	/** T17 (c) の一時フォルダに試験用の Prefab と Level を書く */
+	bool WriteApplyTestFiles(const std::filesystem::path& root)
+	{
+		return WriteTextFile(root / "Base.prefab.json", std::string(T17_APPLY_COMMENTS) + T17_APPLY_BASE_JSON)
+			&& WriteTextFile(root / "RootRef.prefab.json", R"({ "name": "RootRef", "prefab": "Base.prefab.json" })")
+			&& WriteTextFile(root / "RootOverrides.prefab.json",
+				R"({ "name": "RootOv", "components": { "Transform": {} }, "overrides": { "name": "Renamed" } })")
+			&& WriteTextFile(root / "EmptyOverrides.prefab.json", R"({ "name": "EmptyOv", "components": { "Transform": {} }, "overrides": {} })")
+			&& WriteTextFile(root / "Level.level.json", T17_APPLY_LEVEL_JSON);
+	}
+
+
+	/** root の下に .tmp で終わるファイルが残っていない */
+	bool HasNoTempFiles(const std::filesystem::path& root)
+	{
+		namespace fs = std::filesystem;
+		std::error_code ec;
+		for (fs::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
+			if (it->path().extension() == ".tmp") return false;
+		}
+		return true;
+	}
+
+
+	/** T17 (c) JsonSerializer::WriteFileAtomic: 先頭のコメントと JSON を書き、上書きでき、一時ファイルを残さない。書けない場所は false */
+	void RunWriteFileAtomicTest(TestResults& results, const std::filesystem::path& root)
+	{
+		const std::string name = "T17 (c) WriteFileAtomic";
+		const std::string path = (root / "Atomic.json").string();
+
+		const JsonValue first  = ParseJsonText(R"({"a":1})");
+		const JsonValue second = ParseJsonText(R"({"a":2,"b":[1,2]})");
+		const bool wroteFirst  = aq::util::JsonSerializer::WriteFileAtomic(path.c_str(), first, "// atomic\n");
+		const bool firstText   = ReadWholeFile(path) == "// atomic\n" + aq::util::JsonSerializer::Stringify(first);
+		const bool wroteSecond = aq::util::JsonSerializer::WriteFileAtomic(path.c_str(), second, "");
+		const bool secondText  = ReadWholeFile(path) == aq::util::JsonSerializer::Stringify(second);
+		ReportOnFailure(results, name + " 書き込みと上書き", wroteFirst && firstText && wroteSecond && secondText && HasNoTempFiles(root),
+			"中身: " + ReadWholeFile(path));
+
+		// 無いフォルダの中へは書けない(一時ファイルも残らない)
+		const std::filesystem::path missing = root / "NoSuchFolder" / "x.json";
+		const bool rejected = !aq::util::JsonSerializer::WriteFileAtomic(missing.string().c_str(), first, "");
+		std::error_code ec;
+		ReportOnFailure(results, name + " 書けない場所は false", rejected && !std::filesystem::exists(missing, ec)
+			&& !std::filesystem::exists(missing.string() + ".tmp", ec), rejected ? "ファイルが残った" : "true を返した");
+	}
+
+
+	/** T17 (c) ApplyOverridesToRoot と StripRootComponentOverrides(純粋な変換) */
+	void RunApplyTransformTest(TestResults& results)
+	{
+		const std::string name = "T17 (c) 根への当て方";
+		{
+			JsonValue root = ParseJsonText(R"({"name":"R","components":{"Spawner":{"interval":1,"maxCount":3},"AudioListener":{},
+				"Transform":{"position":[0,0,0]}},"children":[{"name":"K"}]})");
+			const JsonValue overrides = ParseJsonText(R"({"components":{"Spawner":{"interval":2},"AudioListener":{"x":1}},
+				"addedComponents":{"AudioSource":{"volume":0.5},"Transform":{"scale":[2,2,2]}},"removedComponents":["AudioListener"]})");
+			const bool applied = editor::PrefabApply::ApplyOverridesToRoot(root, overrides);
+			ReportJsonText(results, name + " Merge・置き換え・除去", applied, root,
+				R"({"name":"R","components":{"Spawner":{"interval":2,"maxCount":3},"Transform":{"scale":[2,2,2]},"AudioSource":{"volume":0.5}},
+				"children":[{"name":"K"}]})");
+		}
+		{
+			JsonValue notObject = ParseJsonText("[1]");
+			ReportOnFailure(results, name + " 根がオブジェクトでなければ false",
+				!editor::PrefabApply::ApplyOverridesToRoot(notObject, JsonValue::MakeObject()), "true を返した");
+		}
+		{
+			const JsonValue stripped = editor::PrefabApply::StripRootComponentOverrides(ParseJsonText(
+				R"({"name":"N","components":{"A":{}},"addedComponents":{"B":{}},"removedComponents":["C"],"children":[{"name":"K"}],"removedChildren":["X"]})"));
+			ReportJsonText(results, name + " 根のコンポーネントの override を除く(子と名前は残る)", true, stripped,
+				R"({"name":"N","children":[{"name":"K"}],"removedChildren":["X"]})");
+		}
+	}
+
+
+	/** T17 (c) CheckTarget: 根が実体で overrides が無い(または空)なら適用できる。根が参照・根に overrides・実体ノードは拒む */
+	void RunApplyCheckTest(TestResults& results, const std::filesystem::path& root)
+	{
+		const std::string name = "T17 (c) 適用できるかの判定";
+		aq::level::LevelEditModel model;
+		if (!model.LoadFile((root / "Level.level.json").string())) { Report(results, name, false, "試験用 Level を読み込めない"); return; }
+
+		std::error_code ec;
+		const editor::PrefabApply::Target a = editor::PrefabApply::CheckTarget(model, IdOf(model, "A"));
+		ReportOnFailure(results, name + " 適用できる", a.canApply && std::filesystem::equivalent(a.realPath, root / "Base.prefab.json", ec),
+			"reason: " + a.reason + " / realPath: " + a.realPath);
+
+		const editor::PrefabApply::Target d = editor::PrefabApply::CheckTarget(model, IdOf(model, "D"));
+		ReportOnFailure(results, name + " 根の overrides が空なら適用できる", d.canApply, "reason: " + d.reason);
+
+		const editor::PrefabApply::Target b     = editor::PrefabApply::CheckTarget(model, IdOf(model, "B"));
+		const editor::PrefabApply::Target c     = editor::PrefabApply::CheckTarget(model, IdOf(model, "C"));
+		const editor::PrefabApply::Target solid = editor::PrefabApply::CheckTarget(model, IdOf(model, "Solid"));
+		ReportOnFailure(results, name + " 根が参照・根に overrides・実体ノードは拒む(理由つき)",
+			!b.canApply && !b.reason.empty() && !c.canApply && !c.reason.empty() && !solid.canApply && !solid.reason.empty()
+			&& b.reason != c.reason,
+			"B: " + b.reason + " / C: " + c.reason + " / Solid: " + solid.reason);
+	}
+
+
+	/**
+	 * T17 (c) 適用: 根の components に Merge・addedComponents の置き換え・removedComponents の除去、先頭のコメントと読めない型と子が残る、
+	 * 一時ファイルが残らない、適用後の override が子だけになり解決結果が適用前と同じ。拒む Prefab はファイルもモデルも変えない
+	 */
+	void RunApplyTest(TestResults& results, const std::filesystem::path& root)
+	{
+		const std::string name = "T17 (c) 適用";
+		aq::level::LevelEditModel model;
+		if (!model.LoadFile((root / "Level.level.json").string())) { Report(results, name, false, "試験用 Level を読み込めない"); return; }
+
+		const uint32_t  id              = IdOf(model, "A");
+		const JsonValue resolvedBefore  = ResolvedComponentsOf(model, id);
+		const JsonValue kidBefore       = ResolvedChildOf(model, id, { "Kid" });
+		const std::string basePath      = (root / "Base.prefab.json").string();
+
+		std::string realPath;
+		std::string error;
+		const bool applied = editor::PrefabApply::Apply(model, id, realPath, error);
+		std::error_code ec;
+		ReportOnFailure(results, name + " 実際のパスに書く", applied && std::filesystem::equivalent(realPath, basePath, ec) && HasNoTempFiles(root),
+			"error: " + error + " / realPath: " + realPath);
+
+		// ファイル: 根のコンポーネントに当たり、先頭のコメント・読めない型・名前・子が残る
+		const JsonValue written = aq::util::JsonParser::ParseFile(basePath.c_str());
+		ReportJsonText(results, name + " 根の components", applied, written["components"],
+			R"({"Transform":{"position":[0,0,0],"scale":[2,2,2]},"Spawner":{"interval":2.5,"maxCount":3},
+			"T17UnknownComponent":{"x":1},"AudioSource":{"volume":0.5}})");
+		const JsonValue original = ParseJsonText(T17_APPLY_BASE_JSON);
+		ReportOnFailure(results, name + " 先頭のコメント・名前・子が残る",
+			aq::util::JsonParser::ReadLeadingComments(basePath.c_str()) == T17_APPLY_COMMENTS
+			&& written["name"].AsString() == "ApplyBase" && JsonEqualsExact(written["children"], original["children"]),
+			"コメント: " + aq::util::JsonParser::ReadLeadingComments(basePath.c_str()) + " / 子: " + StringifyOneLine(written["children"]));
+
+		// モデル: 根のコンポーネントの override が消え、子の override は残る。解決結果は適用の前と同じ
+		ReportJsonText(results, name + " override は子だけになる", applied, CurrentOverrides(model, id),
+			R"({"children":[{"name":"Kid","components":{"Transform":{"position":[0,5,0]}}}]})");
+		const JsonValue resolvedAfter = ResolvedComponentsOf(model, id);
+		const JsonValue kidAfter      = ResolvedChildOf(model, id, { "Kid" });
+		ReportOnFailure(results, name + " 解決結果が適用の前と同じ", JsonEqualsExact(resolvedBefore, resolvedAfter) && JsonEqualsExact(kidBefore, kidAfter),
+			"前 " + StringifyOneLine(resolvedBefore) + " / 後 " + StringifyOneLine(resolvedAfter));
+
+		// 拒む Prefab: ファイルもモデルも変えない
+		{
+			const std::string refText  = ReadWholeFile((root / "RootRef.prefab.json").string());
+			const std::string ovText   = ReadWholeFile((root / "RootOverrides.prefab.json").string());
+			const JsonValue   before   = model.ToJson();
+			std::string       refPath;
+			std::string       refError;
+			std::string       ovError;
+			const bool rejected = !editor::PrefabApply::Apply(model, IdOf(model, "B"), refPath, refError)
+				&& !editor::PrefabApply::Apply(model, IdOf(model, "C"), refPath, ovError);
+			ReportOnFailure(results, name + " 拒む Prefab はファイルもモデルも変えない", rejected && !refError.empty() && !ovError.empty()
+				&& refText == ReadWholeFile((root / "RootRef.prefab.json").string())
+				&& ovText == ReadWholeFile((root / "RootOverrides.prefab.json").string())
+				&& JsonEqualsExact(before, model.ToJson()), rejected ? "ファイルかモデルが変わった" : "true を返した");
+		}
+	}
+
+
+	/**
+	 * T17 (c) 適用の後の履歴: EditorContext は試験で作れない(編集モデルを Level エディタのパネルから探し、AppHost の実行モードを見る)ので、
+	 * 適用の後に EditorContext が呼ぶ CommandHistory::Clear の後の状態(履歴が空で、保存の印がどの状態とも一致しない = dirty)を確かめる
+	 */
+	void RunApplyHistoryTest(TestResults& results)
+	{
+		aq::level::LevelEditModel model;
+		editor::CommandHistory    history;
+		PushHistoryTestCommand(history, model);
+		history.MarkSaved();
+		const bool savedBefore = history.IsAtSavedState();
+		history.Clear();
+		ReportOnFailure(results, "T17 (c) 適用の後の履歴が空で dirty",
+			savedBefore && !history.CanUndo() && !history.CanRedo() && !history.IsAtSavedState(),
+			"undo=" + std::to_string(history.GetUndoCount()) + " redo=" + std::to_string(history.GetRedoCount())
+			+ " saved=" + std::to_string(history.IsAtSavedState()));
+	}
+
+
+	/** T17 (c) Prefab への適用(E12c)。一時フォルダに試験用の Prefab と Level を書いて行い、終わりに消す */
+	void RunPrefabApplyTests(TestResults& results)
+	{
+		namespace fs = std::filesystem;
+
+		std::error_code ec;
+		fs::path        tempRoot = fs::temp_directory_path(ec) / T17_APPLY_TEMP_DIR;
+		fs::remove_all(tempRoot, ec);
+		fs::create_directories(tempRoot, ec);
+		// macOS の一時フォルダは /var が /private/var へのリンクなので、実際のパスと比べられるようリンクを解く(T15 (b) と同じ)
+		const fs::path canonicalRoot = fs::canonical(tempRoot, ec);
+		if (!ec) tempRoot = canonicalRoot;
+
+		if (!WriteApplyTestFiles(tempRoot)) {
+			Report(results, "T17 (c)", false, "試験用のファイルを書けない: " + tempRoot.string());
+		} else {
+			RunWriteFileAtomicTest(results, tempRoot);
+			RunApplyTransformTest(results);
+			RunApplyCheckTest(results, tempRoot);
+			RunApplyTest(results, tempRoot);
+			RunApplyHistoryTest(results);
+		}
+
+		fs::remove_all(tempRoot, ec);
+	}
+
+
 	/**
 	 * T17 Prefab 参照ノードの override の編集(Debug)
 	 *
-	 * (a)(E12a)根のコンポーネントの override、(b)(E12b)子の override。
+	 * (a)(E12a)根のコンポーネントの override、(b)(E12b)子の override、(c)(E12c)Prefab への適用(一時フォルダで行う)。
 	 * Editor の OverrideEdit.cpp と Commands/OverrideCommands.cpp を直接コンパイルして試す(画面も Engine も作らない。
 	 * drawEditPtr の矩形の出力だけは T4 / T5 と同じ画面無しの ImGui を使う)
 	 */
@@ -6636,6 +6894,8 @@ namespace
 		RunChildAddTest(results);
 		RunChildDeleteTest(results);
 		RunChildUndoTest(results);
+
+		RunPrefabApplyTests(results);
 	}
 #endif
 
@@ -6694,7 +6954,7 @@ namespace
 #ifdef AQ_DEBUG_IMGUI
 		RunReferenceOverrideTests(results);
 #else
-		std::printf("        T17 (a) / (b): AQ_DEBUG_IMGUI が無い構成(Release)なので行わない(LevelEditModel が無い)\n");
+		std::printf("        T17 (a) / (b) / (c): AQ_DEBUG_IMGUI が無い構成(Release)なので行わない(LevelEditModel が無い)\n");
 #endif
 
 		std::printf("[selftest] PASS %u / FAIL %u / XFAIL %u / XPASS %u\n",

@@ -4,6 +4,7 @@
 #include "../Commands/ComponentCommands.h"
 #include "../Commands/OverrideCommands.h"
 #include "../OverrideEdit.h"
+#include "../PrefabApply.h"
 #include "Core/AppHost.h"
 #include "ECS/ComponentRegistry.h"
 #include "ECS/ImGuiEditEventVisitor.h"   // FieldEditEvent / FieldItemRect
@@ -34,6 +35,9 @@ namespace editor
 		static constexpr ImVec4 OVERRIDE_MARK_COLOR   = ImVec4(0.30f, 0.60f, 1.0f, 1.0f);
 		static constexpr float  OVERRIDE_STRIPE_WIDTH = 3.0f;
 		static constexpr float  OVERRIDE_STRIPE_GAP   = 2.0f;
+
+		/** Prefab への適用の確認のモーダルの名前(エディタ E12c) */
+		static constexpr const char* APPLY_CONFIRM_POPUP = "Apply to Prefab";
 
 		/** フィールドの Revert のポップアップの ID(コンポーネントごとの PushID の下) */
 		static constexpr const char* FIELD_REVERT_POPUP = "FieldRevertPopup";
@@ -113,6 +117,9 @@ namespace editor
 					DrawNode(context, *model, *node, nodeId, context.GetSelectedChildPath());
 				}
 			}
+
+			// 確認のモーダルは OpenPopup と同じ ID の階層(ウィンドウの直下)で描く
+			DrawApplyConfirmPopup(context);
 		}
 		ImGui::End();
 
@@ -393,6 +400,36 @@ namespace editor
 	}
 
 
+	void InspectorPanel::DrawApplyConfirmPopup(EditorContext& context)
+	{
+		if (openApplyConfirm_) {
+			openApplyConfirm_ = false;
+			ImGui::OpenPopup(APPLY_CONFIRM_POPUP);
+		}
+		if (!ImGui::BeginPopupModal(APPLY_CONFIRM_POPUP, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+
+		// 書くのは実際のファイルのパス(読むときに候補を探して見つけたもの)だけ
+		ImGui::TextUnformatted("This will overwrite:");
+		ImGui::TextUnformatted(applyConfirmPath_.c_str());
+		ImGui::Spacing();
+		ImGui::TextUnformatted("Every node that references this prefab will change.");
+		ImGui::TextUnformatted("Rewriting the file cannot be undone, and the undo history will be cleared.");
+		ImGui::TextUnformatted("If this file is open in the Prefab Editor, saving there will overwrite these changes.");
+		ImGui::Spacing();
+
+		if (ImGui::Button("Apply")) {
+			// 実行は次のフレームの先頭の ApplyPending(ファイル操作と同じ)
+			context.RequestApplyPrefab(applyConfirmNodeId_);
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::SameLine();
+		if (ImGui::Button("Cancel")) {
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::EndPopup();
+	}
+
+
 	bool InspectorPanel::CanAddComponent(const aq::ecs::PrefabEditNode& node, const aq::ecs::TypeInfo& type,
 	                                     const aq::ecs::ComponentMeta& meta) const
 	{
@@ -414,7 +451,7 @@ namespace editor
 	void InspectorPanel::DrawReferenceContext(EditorContext& context, const uint32_t nodeId)
 	{
 		if (ImGui::IsItemHovered()) {
-			ImGui::SetTooltip("Right-click to revert all component overrides");
+			ImGui::SetTooltip("Right-click to revert all component overrides or apply them to the prefab");
 		}
 		if (!ImGui::BeginPopupContextItem("ReferenceContext")) return;
 
@@ -427,6 +464,18 @@ namespace editor
 				{
 					return OverrideEdit::RevertAll(overrides);
 				}, SetOverridesCommand::NAME_REVERT_OVERRIDE));
+		}
+
+		// Prefab への適用(エディタ E12c)。根のコンポーネントの override だけを書く。書くものが無ければ出さない(無効にする)
+		const bool canApply = applyCanApply_ && hasComponentOverrides;
+		if (ImGui::MenuItem("Apply to Prefab", nullptr, false, canApply)) {
+			// 確認のモーダルは次に Draw の直下で開く(このメニューの中では ID の階層が違う)
+			openApplyConfirm_   = true;
+			applyConfirmNodeId_ = nodeId;
+			applyConfirmPath_   = applyRealPath_;
+		}
+		if (!canApply && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+			ImGui::SetTooltip("%s", applyCanApply_ ? "No component overrides to apply" : applyReason_.c_str());
 		}
 		ImGui::EndPopup();
 	}
@@ -607,7 +656,6 @@ namespace editor
 	void InspectorPanel::RebuildCopies(EditorContext& context, const aq::level::LevelEditModel& model,
 	                                   const aq::ecs::PrefabEditNode& node, const uint32_t nodeId, const std::vector<std::string>& childPath)
 	{
-		(void)model;
 		copies_.clear();
 		copiesNodeId_  = nodeId;
 		copiesPath_    = childPath;
@@ -622,6 +670,9 @@ namespace editor
 		targetReadOnly_ = false;
 		readOnlyReason_.clear();
 		removedChildren_.clear();
+		applyCanApply_ = false;
+		applyReason_.clear();
+		applyRealPath_.clear();
 
 		const aq::ecs::ComponentRegistry& registry = aq::ecs::ComponentRegistry::Get();
 
@@ -671,6 +722,14 @@ namespace editor
 		targetReadOnly_  = state.readOnly;
 		readOnlyReason_  = state.readOnlyReason;
 		removedChildren_ = OverrideEdit::GetRemovedChildren(state);
+
+		// 参照ノードそのもの(仮想の子でない)なら、Prefab へ適用できるかを調べる(ファイルを読むので作り直すときだけ。エディタ E12c)
+		if (childPath.empty()) {
+			const PrefabApply::Target target = PrefabApply::CheckTarget(model, nodeId);
+			applyCanApply_ = target.canApply;
+			applyReason_   = target.reason;
+			applyRealPath_ = target.realPath;
+		}
 		if (state.baseNode["components"].IsObject()) {
 			baseComponents_ = state.baseNode["components"];
 		}

@@ -92,6 +92,16 @@ namespace editor
 		std::string              readOnlyReason_;
 		std::vector<std::string> removedChildren_;          // Removed children に出す名前
 
+		/** Prefab への適用(エディタ E12c)。判定は写しを作り直すときだけ行う(ファイルを読むため) */
+		bool        applyCanApply_ = false;
+		std::string applyReason_;          // 適用できない理由(ツールチップ)
+		std::string applyRealPath_;        // 書く実際のパス
+
+		/** 適用の確認のモーダル(右クリックのメニューで要求し、次の Draw の直下で開く) */
+		bool        openApplyConfirm_   = false;
+		uint32_t    applyConfirmNodeId_ = 0;
+		std::string applyConfirmPath_;
+
 		/**
 		 * フィールドの右クリックの Revert(エディタ E12a)。右ボタンを押したフレームに控え、離したフレームに
 		 * まだ同じフィールドの矩形の上ならポップアップを開く。控えは離したフレームの終わりと、押し直したときに捨てる
@@ -146,7 +156,7 @@ namespace editor
 		/** Add Component に出す型か(実体ノードは持っていない型、参照ノードは解決結果にも removedComponents にも無い型) */
 		bool CanAddComponent(const aq::ecs::PrefabEditNode& node, const aq::ecs::TypeInfo& type, const aq::ecs::ComponentMeta& meta) const;
 
-		/** 参照ノードの見出しの右クリック(Revert All。エディタ E12a) */
+		/** 参照ノードの見出しの右クリック(Revert All。エディタ E12a / Apply to Prefab。エディタ E12c) */
 		void DrawReferenceContext(EditorContext& context, const uint32_t nodeId);
 
 		/** 参照ノードのコンポーネントの見出しの右クリック(Revert・Remove Component。エディタ E12a) */
@@ -159,6 +169,9 @@ namespace editor
 		 */
 		void DrawFieldMarks(EditorContext& context, const uint32_t nodeId, const std::string& typeName,
 		                    const std::vector<aq::ecs::FieldItemRect>& rects);
+
+		/** Prefab への適用の確認のモーダル。Apply で EditorContext へ要求する(エディタ E12c) */
+		void DrawApplyConfirmPopup(EditorContext& context);
 
 		/** 参照ノードの末尾の「Removed components」の折りたたみと Restore(エディタ E12a) */
 		void DrawRemovedComponents(EditorContext& context, const uint32_t nodeId);

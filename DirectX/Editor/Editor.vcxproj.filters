@@ -24,6 +24,7 @@
     <ClCompile Include="ScenePicker.cpp" />
     <ClCompile Include="SceneGizmo.cpp" />
     <ClCompile Include="OverrideEdit.cpp" />
+    <ClCompile Include="PrefabApply.cpp" />
     <ClCompile Include="Commands\CompositeCommand.cpp">
       <Filter>Commands</Filter>
     </ClCompile>
@@ -71,6 +72,7 @@
     <ClInclude Include="SceneGizmo.h" />
     <ClInclude Include="GizmoMath.h" />
     <ClInclude Include="OverrideEdit.h" />
+    <ClInclude Include="PrefabApply.h" />
     <ClInclude Include="Commands\CompositeCommand.h">
       <Filter>Commands</Filter>
     </ClInclude>

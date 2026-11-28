@@ -9,8 +9,6 @@
 #include "ECS/PrefabSerializer.h"
 #include "ECS/ComponentRegistry.h"
 #include <algorithm>
-#include <filesystem>
-#include <system_error>
 #include <unordered_map>
 
 
@@ -423,21 +421,8 @@ namespace aq
 
 		bool LevelEditModel::SaveFile(const std::string& path)
 		{
-			namespace fs = std::filesystem;
-
-			// 書き込み中に落ちても元のファイルが壊れないよう、一時ファイルに書いてから置き換える。
-			const std::string tempPath = path + ".tmp";
-			if (!util::JsonSerializer::WriteFile(tempPath.c_str(), ToJson(), leadingComments_)) {
-				std::error_code removeError;
-				fs::remove(fs::path(tempPath), removeError);
-				return false;
-			}
-
-			std::error_code renameError;
-			fs::rename(fs::path(tempPath), fs::path(path), renameError);
-			if (renameError) {
-				std::error_code removeError;
-				fs::remove(fs::path(tempPath), removeError);
+			// 書き込み中に落ちても元のファイルが壊れないよう、一時ファイルに書いてから置き換える（Prefab への適用と同じ関数）
+			if (!util::JsonSerializer::WriteFileAtomic(path.c_str(), ToJson(), leadingComments_)) {
 				return false;
 			}
 

@@ -171,6 +171,16 @@ E12 を 3 段に分ける。**E12a: 根のコンポーネントの override**(�
   - 消した基準の子を戻すと基準の値に戻る(消すときに外した patch は戻らない。Undo なら戻る)。
   - 試験データ: `TestData/T17_Tree.prefab.json`(孫を持つ `Arm`、同名の `Twin` 2 つ)と `T17_Children.level.json`(`TreeRef`。基準の子への patch、足したインラインの子と孫、`overrides.name` を持つ足した参照、自分の `overrides` を持つ足した子)。
 
+## E12c の結果(2026-11-28、Windows 機)
+
+- 確認したこと: ReflectionTest が Debug 600/600、Release 185/185 で PASS(T17(c) は Debug のみで 15 件)。`SaveFile` を `WriteFileAtomic` に替えた後も、保存の往復の T6 22 件・T7 12 件・T11 33 件・T12 15 件・T13 64 件は前と同じ。Editor の 2 構成と Game(D3D12 の Debug / Release)がビルドでき、警告は基準から増えない。`PrefabEditNodeOps.cpp` に差分が無い。
+- **未確認**: Editor の起動・ユーザー確認(確認のモーダルの文言、適用の結果)。試験で確かめていないもの: `EditorContext` の適用の要求の処理そのもの(`EditorContext` は Level エディタのパネルと `AppHost` の実行モードに依るので試験で作れない。履歴を消す・版番号・ログ・ステータスの赤字は未確認で、`CommandHistory::Clear` の後に空で dirty になることだけを確かめた)、論理パスと実際のパスが違う場合(試験のファイルは一時フォルダの絶対パス)、Prefab のファイルが見つからない場合。
+- 実装で決めたこと:
+  - `PrefabApply`(`Editor/PrefabApply.h/.cpp`): `CheckTarget`(適用できるかと理由。参照ノードでない・ファイルが見つからない・読めない・根が参照・根に空でない `overrides`)、`ApplyOverridesToRoot`(実行時の解決と同じ順: 消された型を除き、`components` を Merge、`addedComponents` で型ごとに置き換える。消された型は `components` / `addedComponents` にあっても書かない)、`StripRootComponentOverrides`、`Apply`(書き込みに成功してから `SetReferenceOverrides`)。ReflectionTest には Debug だけで入れる(`LevelEditModel` を使うため)。
+  - `EditorContext::RequestApplyPrefab` は Edit のときだけ受け、`ApplyPending` で Undo / Redo の後、ファイル操作の前に行う(同じフレームの Open でノード ID が別のノードを指さないように)。失敗は `Apply to Prefab failed: <理由>` を既存のステータスに赤で出す。
+  - インスペクターの `Apply to Prefab` は、根のコンポーネントの override が無いときも無効にする(ツールチップ `No component overrides to apply`)。適用できるかの判定は写しを作り直すとき(版番号ごと)だけ行う。
+  - `LevelEditModel.cpp` の使わなくなった `<filesystem>` / `<system_error>` の include を外した。
+
 ## 評価チェックリスト
 
 ### E12a 根のコンポーネントの override
@@ -191,8 +201,8 @@ E12 を 3 段に分ける。**E12a: 根のコンポーネントの override**(�
 
 ### E12c Prefab への適用
 
-- [ ] 根のコンポーネントの override を参照先へ書き、override が消え、解決結果が変わらない
-- [ ] 根が参照の Prefab・根に `overrides` がある Prefab では適用できず、理由が出る
-- [ ] 適用は実際のファイルのパスに書き、履歴が消えて dirty になる
-- [ ] 書き込みは一時ファイル → rename で、先頭のコメントと読めない型と子が残る
-- [ ] T17(c) が PASS
+- [x] 根のコンポーネントの override を参照先へ書き、override が消え、解決結果が変わらない(T17(c))
+- [x] 根が参照の Prefab・根に `overrides` がある Prefab では適用できず、理由が出る(判定と理由は T17(c)。ツールチップの表示は未確認)
+- [ ] 適用は実際のファイルのパスに書き、履歴が消えて dirty になる(実際のパスへの書き込みは T17(c)。`EditorContext` の履歴を消す処理は試験で作れず未確認)
+- [x] 書き込みは一時ファイル → rename で、先頭のコメントと読めない型と子が残る(T17(c))
+- [x] T17(c) が PASS

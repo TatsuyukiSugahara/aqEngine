@@ -140,6 +140,10 @@ namespace aq
 
 			// leadingComments(ExtractLeadingComments の結果)を先頭に書いてから JSON を書き込む。成功時 true。
 			static bool WriteFile(const char* path, const JsonValue& v, std::string_view leadingComments);
+
+			// WriteFile と同じ内容を、path + ".tmp" に書いてから path へ rename で置き換える(書き込みの途中で落ちても元のファイルが壊れない)。
+			// 失敗したら一時ファイルを消して false(path は変えない)。path は実際に書くファイルのパス(アセットパスの解決はしない)。
+			static bool WriteFileAtomic(const char* path, const JsonValue& v, std::string_view leadingComments);
 		};
 
 	} // namespace util
