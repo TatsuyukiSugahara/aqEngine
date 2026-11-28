@@ -4577,8 +4577,15 @@ namespace
 		// 書いた JSON の参照が sub/ から見て TestData を指す(overrides.children の中も)
 		const JsonValue written = aq::util::JsonParser::ParseFile(outPath.c_str());
 		const fs::path  expectedTarget = (fs::path(baseDir) / "T6_Base.prefab.json").lexically_normal();
+		// 一時フォルダと試験データのドライブが違う(Windows で C: と Z: など)と相対パスを作れないので、
+		// MakeReferencePath と同じく絶対パスへ落ちることを期待する。同じドライブなら今までどおり相対を期待する
+		const bool canBeRelative = !expectedTarget.lexically_relative(subDir.lexically_normal()).empty();
 		auto pointsToBase = [&](const JsonValue& ref) {
-			if (!ref.IsString() || editor::PrefabAuthoring::IsAbsoluteReference(ref.AsString())) return false;
+			if (!ref.IsString()) return false;
+			if (!canBeRelative) {
+				return editor::PrefabAuthoring::IsAbsoluteReference(ref.AsString()) && fs::path(ref.AsString()).lexically_normal() == expectedTarget;
+			}
+			if (editor::PrefabAuthoring::IsAbsoluteReference(ref.AsString())) return false;
 			return (subDir / ref.AsString()).lexically_normal() == expectedTarget;
 		};
 		const JsonValue& childrenJson = written["children"];

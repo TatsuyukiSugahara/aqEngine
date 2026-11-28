@@ -280,6 +280,7 @@ aqEngine の概要設計、バックエンド詳細、データ仕様、移植�
 - (2026-11-25 発見)**エディタの Prefab の参照パスの計算は字句だけで行い、シンボリックリンクを解決しない。**[PrefabAuthoring.cpp](../Editor/PrefabAuthoring.cpp) の `MakeReferencePath` / `RebaseReference` は `lexically_relative` を使うので、基準のディレクトリと Prefab のパスの片方だけがリンクを含む絶対パスだと、`..` の列が実際のフォルダとずれる。通常の使い方(どちらも作業ディレクトリからの `Assets/...`)では起きない。直すなら、両方を `weakly_canonical` にしてから相対にする(エディタ全体設計 7.10 節「E9b の結果」)。
 - (2026-11-26 記録)**スクリーン → ワールドのレイの計算が 3 か所にある。**エディタのシーンビュー(E11a)で `Camera::ScreenPointToRay` を足したが、[HeightmapPainter.cpp](../aqEngine/Terrain/HeightmapPainter.cpp) と [SplatmapPainter.cpp](../aqEngine/Terrain/SplatmapPainter.cpp) の私的な `ScreenToRay` は挙動を変えないために置き換えていない。直すなら、2 つを `Camera::ScreenPointToRay` に置き換える(引数の正規化座標の取り方に注意。エディタ/E11_シーンビュー.md の 4.)。
 - (2026-11-26 記録)**エディタのギズモでドラッグしている間、ワールド行列を焼き込んだエンティティ(ベイク済みの `InstancedPointList` など)は動かない。**確定した後のプレビューの作り直しで正しい位置になる。詳細は [エディタ/E11_シーンビュー.md の 7.](エディタ/E11_シーンビュー.md#7-ギズモe11c)。
+- (解決済 2026-11-28)**ReflectionTest の T15 (b) `CreatePrefabFromNode` の「prefab が書き換わる」3 件が、一時フォルダと試験データのドライブが違う Windows 機で FAIL した。**試験は一時フォルダ(`temp_directory_path`、C:)に Prefab を作り、試験データ(Z: のリポジトリ)への参照が相対になることを期待していたが、ドライブが違うと `lexically_relative` が空になり、[PrefabAuthoring.cpp](../Editor/PrefabAuthoring.cpp) の `MakeReferencePath` は絶対パスへ落とす(製品の挙動としては正しい)。試験を、相対パスを作れないときは試験データの Prefab を指す絶対パスを期待する形に直した(エディタ E9 の Windows 機での確認で発見)。
 
 ## 文書管理方針
 
