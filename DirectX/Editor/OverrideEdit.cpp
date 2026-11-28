@@ -1,6 +1,8 @@
 #include "aq.h"
 #include "OverrideEdit.h"
 #include <algorithm>
+#include <cstdint>
+#include <functional>
 
 
 namespace editor
@@ -223,5 +225,532 @@ namespace editor
 			overrides.Set(KEY_REMOVED_COMPONENTS, std::move(removed));
 		}
 		return true;
+	}
+
+
+	/************************************/
+
+
+
+
+	namespace
+	{
+		/** 道筋の段の種類 */
+		enum class ItemKind : uint8_t
+		{
+			Patch,   // 基準にある子への patch(根の overrides も同じ書き方)
+			Added,   // override で足した子(項目そのものが子の実体)
+		};
+
+		/** 道筋の先の項目へ当てる操作。target は Patch なら patch の項目、Added なら項目そのもの */
+		using ItemEditFn = std::function<bool(JsonValue& target, ItemKind kind, const JsonValue& baseNode)>;
+
+
+		/** 文字列の配列 key に name があるか */
+		bool ContainsName(const JsonValue& object, const char* key, const std::string& name)
+		{
+			for (const JsonValue& entry : object[key].GetArray()) {
+				if (entry.IsString() && entry.AsString() == name) return true;
+			}
+			return false;
+		}
+
+
+		/** 基準のノードの子のうち、名前が name の先頭(無ければ nullptr) */
+		const JsonValue* FindBaseChild(const JsonValue& baseNode, const std::string& name)
+		{
+			for (const JsonValue& child : baseNode[OverrideEdit::KEY_CHILDREN].GetArray()) {
+				if (child[OverrideEdit::KEY_NAME].IsString() && child[OverrideEdit::KEY_NAME].AsString() == name) return &child;
+			}
+			return nullptr;
+		}
+
+
+		/** 項目の name(無ければ空) */
+		std::string ItemName(const JsonValue& item)
+		{
+			return item[OverrideEdit::KEY_NAME].IsString() ? item[OverrideEdit::KEY_NAME].AsString() : std::string();
+		}
+
+
+		/** 足した子の項目が参照か、空でない overrides を持つ(その子孫は編集できない) */
+		bool HasOwnReference(const JsonValue& item)
+		{
+			if (item.Contains(OverrideEdit::KEY_PREFAB)) return true;
+			const JsonValue& overrides = item[OverrideEdit::KEY_OVERRIDES];
+			return overrides.IsObject() && !overrides.GetObject().empty();
+		}
+
+
+		/** patch の項目が name だけ(ほかのキーが無い) */
+		bool IsEmptyPatchItem(const JsonValue& item)
+		{
+			for (const auto& [key, value] : item.GetObject()) {
+				if (key != OverrideEdit::KEY_NAME) return false;
+			}
+			return true;
+		}
+
+
+		/** 項目の children を items で置き換える(空ならキーごと消す) */
+		void SetChildren(JsonValue& target, const std::vector<JsonValue>& items)
+		{
+			if (items.empty()) {
+				EraseKey(target, OverrideEdit::KEY_CHILDREN);
+				return;
+			}
+			JsonValue children = JsonValue::MakeArray();
+			for (const JsonValue& item : items) {
+				children.PushBack(item);
+			}
+			target.Set(OverrideEdit::KEY_CHILDREN, std::move(children));
+		}
+
+
+		/** 項目の children の写し */
+		std::vector<JsonValue> ChildrenOf(const JsonValue& target)
+		{
+			const JsonValue::Array& array = target[OverrideEdit::KEY_CHILDREN].GetArray();
+			return std::vector<JsonValue>(array.begin(), array.end());
+		}
+
+
+		/**
+		 * Patch の親の children のうち、override で足した子の項目で解決後の名前が name のものの位置(無ければ SIZE_MAX)。
+		 * 基準にある子の名前の項目は patch なので除き、removedChildren にある名前の項目は解決で無視されるので除く
+		 */
+		size_t FindAddedItem(const std::vector<JsonValue>& items, const JsonValue& patch, const JsonValue& baseNode, const std::string& name)
+		{
+			for (size_t i = 0; i < items.size(); ++i) {
+				const std::string itemName = ItemName(items[i]);
+				if (FindBaseChild(baseNode, itemName) != nullptr) continue;
+				if (ContainsName(patch, OverrideEdit::KEY_REMOVED_CHILDREN, itemName)) continue;
+				if (OverrideEdit::ResolvedItemName(items[i]) == name) return i;
+			}
+			return SIZE_MAX;
+		}
+
+
+		/** Added の親の children(実体の列)のうち、解決後の名前が name の先頭の位置(無ければ SIZE_MAX) */
+		size_t FindEntry(const std::vector<JsonValue>& items, const std::string& name)
+		{
+			for (size_t i = 0; i < items.size(); ++i) {
+				if (OverrideEdit::ResolvedItemName(items[i]) == name) return i;
+			}
+			return SIZE_MAX;
+		}
+
+
+		/**
+		 * target(kind の項目)から path[index] 以降をたどり、道筋の先の項目へ fn を当てる。
+		 * Patch の子の項目は無ければ { name } で作り、当てた後に空(name だけ)なら消す。fn か道筋が失敗したら false(target は変えない)
+		 */
+		bool EditAt(JsonValue& target, const ItemKind kind, const JsonValue& baseNode, const OverrideChildPath& path, const size_t index,
+		            const ItemEditFn& fn)
+		{
+			if (index == path.size()) return fn(target, kind, baseNode);
+
+			const std::string& name = path[index];
+			// 足した参照の子・自分の overrides を持つ足した子の子孫は、項目の children を書いても反映されない
+			if (kind == ItemKind::Added && HasOwnReference(target)) return false;
+
+			std::vector<JsonValue> items = ChildrenOf(target);
+			if (kind == ItemKind::Patch) {
+				// 基準にある子で消されていなければ patch。そうでなければ override で足した子(消された名前の項目は解決で無視される)
+				const JsonValue* baseChild = ContainsName(target, OverrideEdit::KEY_REMOVED_CHILDREN, name) ? nullptr : FindBaseChild(baseNode, name);
+				if (baseChild != nullptr) {
+					// 基準にある子: 名前が同じ先頭の項目が patch(ApplyPatch と同じ)。無ければ作る
+					size_t found = SIZE_MAX;
+					for (size_t i = 0; i < items.size(); ++i) {
+						if (ItemName(items[i]) == name) {
+							found = i;
+							break;
+						}
+					}
+					JsonValue sub = JsonValue::MakeObject();
+					if (found != SIZE_MAX) {
+						sub = items[found];
+					} else {
+						sub.Set(OverrideEdit::KEY_NAME, JsonValue(name));
+					}
+					if (!EditAt(sub, ItemKind::Patch, *baseChild, path, index + 1, fn)) return false;
+
+					if (IsEmptyPatchItem(sub)) {
+						if (found != SIZE_MAX) items.erase(items.begin() + static_cast<std::ptrdiff_t>(found));
+					} else if (found != SIZE_MAX) {
+						items[found] = std::move(sub);
+					} else {
+						items.push_back(std::move(sub));
+					}
+				} else {
+					// override で足した子: 項目そのものが子の実体
+					const size_t found = FindAddedItem(items, target, baseNode, name);
+					if (found == SIZE_MAX) return false;
+					JsonValue sub = items[found];
+					if (!EditAt(sub, ItemKind::Added, JsonValue::Null(), path, index + 1, fn)) return false;
+					items[found] = std::move(sub);
+				}
+			} else {
+				const size_t found = FindEntry(items, name);
+				if (found == SIZE_MAX) return false;
+				JsonValue sub = items[found];
+				if (!EditAt(sub, ItemKind::Added, JsonValue::Null(), path, index + 1, fn)) return false;
+				items[found] = std::move(sub);
+			}
+
+			SetChildren(target, items);
+			return true;
+		}
+
+
+		/** 根(overrides)から道筋をたどって fn を当てる。失敗したら overrides を変えない */
+		bool EditPath(JsonValue& overrides, const JsonValue& baseRoot, const OverrideChildPath& path, const ItemEditFn& fn)
+		{
+			if (!overrides.IsObject()) return false;
+			JsonValue edited = overrides;
+			if (!EditAt(edited, ItemKind::Patch, baseRoot, path, 0, fn)) return false;
+			overrides = std::move(edited);
+			return true;
+		}
+
+
+		/** 兄弟と重ならない名前(baseName、重なれば baseName_1 から順に) */
+		std::string MakeFreeName(const std::vector<std::string>& taken, const std::string& baseName)
+		{
+			const auto isTaken = [&taken](const std::string& name)
+				{
+					return std::find(taken.begin(), taken.end(), name) != taken.end();
+				};
+			if (!isTaken(baseName)) return baseName;
+			for (uint32_t i = 1; ; ++i) {
+				const std::string candidate = baseName + "_" + std::to_string(i);
+				if (!isTaken(candidate)) return candidate;
+			}
+		}
+
+
+		/** target(kind の項目)の子として使われている名前(基準の子・removedChildren・項目の名前と解決後の名前) */
+		std::vector<std::string> TakenChildNames(const JsonValue& target, const ItemKind kind, const JsonValue& baseNode)
+		{
+			std::vector<std::string> taken;
+			if (kind == ItemKind::Patch) {
+				for (const JsonValue& child : baseNode[OverrideEdit::KEY_CHILDREN].GetArray()) {
+					taken.push_back(ItemName(child));
+				}
+				for (const JsonValue& entry : target[OverrideEdit::KEY_REMOVED_CHILDREN].GetArray()) {
+					if (entry.IsString()) taken.push_back(entry.AsString());
+				}
+			}
+			for (const JsonValue& item : target[OverrideEdit::KEY_CHILDREN].GetArray()) {
+				taken.push_back(ItemName(item));
+				taken.push_back(OverrideEdit::ResolvedItemName(item));
+			}
+			return taken;
+		}
+	}
+
+
+	std::string OverrideEdit::ResolvedItemName(const JsonValue& item)
+	{
+		const JsonValue& overrideName = item[KEY_OVERRIDES][KEY_NAME];
+		if (overrideName.IsString()) return overrideName.AsString();
+		return ItemName(item);
+	}
+
+
+	size_t OverrideEdit::CountChildrenNamed(const JsonValue& resolvedNode, const std::string& name)
+	{
+		size_t count = 0;
+		for (const JsonValue& child : resolvedNode[KEY_CHILDREN].GetArray()) {
+			if (ItemName(child) == name) ++count;
+		}
+		return count;
+	}
+
+
+	const JsonValue* OverrideEdit::FindResolvedNode(const JsonValue& resolvedRoot, const OverrideChildPath& path)
+	{
+		const JsonValue* node = &resolvedRoot;
+		for (const std::string& name : path) {
+			const JsonValue* next = nullptr;
+			for (const JsonValue& child : (*node)[KEY_CHILDREN].GetArray()) {
+				if (ItemName(child) == name) {
+					next = &child;
+					break;
+				}
+			}
+			if (next == nullptr) return nullptr;
+			node = next;
+		}
+		return node;
+	}
+
+
+	OverrideEdit::ChildState OverrideEdit::GetChildState(const JsonValue& overrides, const JsonValue& baseRoot,
+	                                                     const JsonValue& resolvedRoot, const OverrideChildPath& path)
+	{
+		ChildState state;
+		state.patch        = overrides.IsObject() ? overrides : JsonValue::MakeObject();
+		state.baseNode     = baseRoot;
+		state.resolvedNode = resolvedRoot;
+		state.found        = true;
+
+		ItemKind kind    = ItemKind::Patch;
+		bool     blocked = false;   // 祖先か自分が、同名の兄弟・足した参照の中などで、すべての編集(Delete も)をさせない
+		bool     selfRef = false;   // 自分が足した参照の子(または自分の overrides を持つ足した子)
+		for (const std::string& name : path) {
+			// 解決結果の木: 無ければ見つからない。同名の兄弟があれば、それと子孫は読み取り専用
+			const JsonValue* resolvedChild = nullptr;
+			for (const JsonValue& child : state.resolvedNode[KEY_CHILDREN].GetArray()) {
+				if (ItemName(child) == name) {
+					resolvedChild = &child;
+					break;
+				}
+			}
+			if (resolvedChild == nullptr) {
+				state.found = false;
+				return state;
+			}
+			if (CountChildrenNamed(state.resolvedNode, name) > 1) {
+				blocked = true;
+				state.readOnlyReason = "Read only: siblings share the name \"" + name + "\" (overrides match children by name)";
+			}
+
+			// 親が足した参照の子(または自分の overrides を持つ足した子)なら、子孫は編集できない
+			if (selfRef) {
+				blocked = true;
+				state.readOnlyReason = "Read only: inside an added prefab reference or an added node with its own overrides";
+			}
+			selfRef = false;
+
+			const JsonValue parentPatch = state.patch;
+			const JsonValue parentBase  = state.baseNode;
+			std::vector<JsonValue> items = ChildrenOf(parentPatch);
+			if (kind == ItemKind::Patch && FindBaseChild(parentBase, name) != nullptr
+			    && !ContainsName(parentPatch, KEY_REMOVED_CHILDREN, name)) {
+				// 基準にある子: 名前が同じ先頭の項目(無ければ { name })
+				state.baseNode = *FindBaseChild(parentBase, name);
+				state.patch    = JsonValue::MakeObject();
+				state.patch.Set(KEY_NAME, JsonValue(name));
+				for (const JsonValue& item : items) {
+					if (ItemName(item) == name) {
+						state.patch = item;
+						break;
+					}
+				}
+			} else {
+				const size_t found = (kind == ItemKind::Patch) ? FindAddedItem(items, parentPatch, parentBase, name) : FindEntry(items, name);
+				kind           = ItemKind::Added;
+				state.baseNode = JsonValue();
+				if (found == SIZE_MAX) {
+					// 解決結果にはあるが項目に結べない(起きないはず)。編集させない
+					state.patch = JsonValue::MakeObject();
+					blocked     = true;
+					state.readOnlyReason = "Read only: the child cannot be matched to an override entry";
+				} else {
+					state.patch = items[found];
+					selfRef     = HasOwnReference(state.patch);
+				}
+			}
+			state.resolvedNode = *resolvedChild;
+		}
+
+		state.isAdded = (kind == ItemKind::Added);
+		if (selfRef && !blocked) {
+			state.readOnlyReason = "Read only: added prefab reference or added node with its own overrides (only Delete is available)";
+		}
+		state.readOnly    = blocked || selfRef;
+		state.canDelete   = !path.empty() && !blocked;
+		state.canAddChild = !state.readOnly;
+		return state;
+	}
+
+
+	std::vector<std::string> OverrideEdit::GetRemovedChildren(const ChildState& state)
+	{
+		std::vector<std::string> names;
+		if (state.isAdded) return names;
+		for (const JsonValue& entry : state.patch[KEY_REMOVED_CHILDREN].GetArray()) {
+			if (entry.IsString()) names.push_back(entry.AsString());
+		}
+		return names;
+	}
+
+
+	std::string OverrideEdit::FindFreeChildName(const JsonValue& overrides, const JsonValue& baseRoot, const OverrideChildPath& parentPath,
+	                                            const std::string& baseName)
+	{
+		// 道筋のたどり方は変換と同じにする(写しに当てて名前だけを取り出す)
+		std::string name;
+		JsonValue   copy = overrides;
+		EditPath(copy, baseRoot, parentPath, [&name, &baseName](JsonValue& target, const ItemKind kind, const JsonValue& baseNode)
+			{
+				name = MakeFreeName(TakenChildNames(target, kind, baseNode), baseName);
+				return true;
+			});
+		return name;
+	}
+
+
+	bool OverrideEdit::SetChildField(JsonValue& overrides, const JsonValue& baseRoot, const OverrideChildPath& path,
+	                                 const std::string& typeName, const JsonValue& fields)
+	{
+		return EditPath(overrides, baseRoot, path, [&typeName, &fields](JsonValue& target, const ItemKind kind, const JsonValue&)
+			{
+				if (kind == ItemKind::Patch) return SetField(target, typeName, fields);
+				// 足した子: 項目の components を直接書く(項目そのものが子の実体)
+				if (HasOwnReference(target) || typeName.empty()) return false;
+				if (!fields.IsObject() || fields.GetObject().empty()) return false;
+				WriteSectionFields(target, KEY_COMPONENTS, typeName, fields);
+				return true;
+			});
+	}
+
+
+	bool OverrideEdit::RevertChildField(JsonValue& overrides, const JsonValue& baseRoot, const OverrideChildPath& path,
+	                                    const std::string& typeName, const std::string& key)
+	{
+		return EditPath(overrides, baseRoot, path, [&typeName, &key](JsonValue& target, const ItemKind kind, const JsonValue&)
+			{
+				return kind == ItemKind::Patch && RevertField(target, typeName, key);
+			});
+	}
+
+
+	bool OverrideEdit::RevertChildComponent(JsonValue& overrides, const JsonValue& baseRoot, const OverrideChildPath& path,
+	                                        const std::string& typeName)
+	{
+		return EditPath(overrides, baseRoot, path, [&typeName](JsonValue& target, const ItemKind kind, const JsonValue&)
+			{
+				return kind == ItemKind::Patch && RevertComponent(target, typeName);
+			});
+	}
+
+
+	bool OverrideEdit::AddChildComponent(JsonValue& overrides, const JsonValue& baseRoot, const OverrideChildPath& path,
+	                                     const std::string& typeName, const JsonValue& defaultJson)
+	{
+		return EditPath(overrides, baseRoot, path, [&typeName, &defaultJson](JsonValue& target, const ItemKind kind, const JsonValue&)
+			{
+				if (kind == ItemKind::Patch) return AddComponent(target, typeName, defaultJson);
+				if (HasOwnReference(target) || typeName.empty()) return false;
+				if (target[KEY_COMPONENTS].Contains(typeName)) return false;
+				JsonValue components = target[KEY_COMPONENTS].IsObject() ? target[KEY_COMPONENTS] : JsonValue::MakeObject();
+				components.Set(typeName, defaultJson.IsObject() ? defaultJson : JsonValue::MakeObject());
+				target.Set(KEY_COMPONENTS, std::move(components));
+				return true;
+			});
+	}
+
+
+	bool OverrideEdit::RemoveChildComponent(JsonValue& overrides, const JsonValue& baseRoot, const OverrideChildPath& path,
+	                                        const std::string& typeName)
+	{
+		return EditPath(overrides, baseRoot, path, [&typeName](JsonValue& target, const ItemKind kind, const JsonValue& baseNode)
+			{
+				if (kind == ItemKind::Patch) return RemoveComponent(target, typeName, baseNode[KEY_COMPONENTS].Contains(typeName));
+				if (HasOwnReference(target)) return false;
+				return EraseSectionMember(target, KEY_COMPONENTS, typeName);
+			});
+	}
+
+
+	bool OverrideEdit::RestoreChildComponent(JsonValue& overrides, const JsonValue& baseRoot, const OverrideChildPath& path,
+	                                         const std::string& typeName)
+	{
+		return EditPath(overrides, baseRoot, path, [&typeName](JsonValue& target, const ItemKind kind, const JsonValue&)
+			{
+				return kind == ItemKind::Patch && RestoreComponent(target, typeName);
+			});
+	}
+
+
+	bool OverrideEdit::AddChild(JsonValue& overrides, const JsonValue& baseRoot, const OverrideChildPath& parentPath,
+	                            const JsonValue& transformJson, std::string* outName)
+	{
+		std::string added;
+		const bool  ok = EditPath(overrides, baseRoot, parentPath, [&added, &transformJson](JsonValue& target, const ItemKind kind, const JsonValue& baseNode)
+			{
+				if (kind == ItemKind::Added && HasOwnReference(target)) return false;
+				// 基準と同じ名前だと「追加」ではなく「patch」になるので、兄弟と重ならない名前にする
+				added = MakeFreeName(TakenChildNames(target, kind, baseNode), DEFAULT_CHILD_NAME);
+
+				JsonValue components = JsonValue::MakeObject();
+				components.Set("Transform", transformJson.IsObject() ? transformJson : JsonValue::MakeObject());
+				JsonValue child = JsonValue::MakeObject();
+				child.Set(KEY_NAME, JsonValue(added));
+				child.Set(KEY_COMPONENTS, std::move(components));
+
+				std::vector<JsonValue> items = ChildrenOf(target);
+				items.push_back(std::move(child));
+				SetChildren(target, items);
+				return true;
+			});
+		if (ok && outName != nullptr) *outName = added;
+		return ok;
+	}
+
+
+	bool OverrideEdit::DeleteChild(JsonValue& overrides, const JsonValue& baseRoot, const OverrideChildPath& path)
+	{
+		if (path.empty()) return false;
+		const std::string       name = path.back();
+		const OverrideChildPath parentPath(path.begin(), path.end() - 1);
+		return EditPath(overrides, baseRoot, parentPath, [&name](JsonValue& target, const ItemKind kind, const JsonValue& baseNode)
+			{
+				std::vector<JsonValue> items = ChildrenOf(target);
+				if (kind == ItemKind::Added) {
+					// 足した子の子(実体の列)から外す。足した参照の子の子孫は消せない(反映されない)
+					if (HasOwnReference(target)) return false;
+					const size_t found = FindEntry(items, name);
+					if (found == SIZE_MAX) return false;
+					items.erase(items.begin() + static_cast<std::ptrdiff_t>(found));
+					SetChildren(target, items);
+					return true;
+				}
+
+				if (ContainsName(target, KEY_REMOVED_CHILDREN, name)) return false;
+				if (FindBaseChild(baseNode, name) != nullptr) {
+					// 基準にある子: removedChildren に足し、その名前の patch の項目を消す(残しても無視される)
+					JsonValue removed = target[KEY_REMOVED_CHILDREN].IsArray() ? target[KEY_REMOVED_CHILDREN] : JsonValue::MakeArray();
+					removed.PushBack(JsonValue(name));
+					target.Set(KEY_REMOVED_CHILDREN, std::move(removed));
+					items.erase(std::remove_if(items.begin(), items.end(), [&name](const JsonValue& item)
+						{
+							return ItemName(item) == name;
+						}), items.end());
+					SetChildren(target, items);
+					return true;
+				}
+
+				// override で足した子: 項目を消すだけ(解決後の名前で探す)
+				const size_t found = FindAddedItem(items, target, baseNode, name);
+				if (found == SIZE_MAX) return false;
+				items.erase(items.begin() + static_cast<std::ptrdiff_t>(found));
+				SetChildren(target, items);
+				return true;
+			});
+	}
+
+
+	bool OverrideEdit::RestoreChild(JsonValue& overrides, const JsonValue& baseRoot, const OverrideChildPath& parentPath,
+	                                const std::string& name)
+	{
+		return EditPath(overrides, baseRoot, parentPath, [&name](JsonValue& target, const ItemKind kind, const JsonValue&)
+			{
+				if (kind != ItemKind::Patch || !ContainsName(target, KEY_REMOVED_CHILDREN, name)) return false;
+				// 文字列でない要素(読めないもの)は並びのまま残す
+				JsonValue removed = JsonValue::MakeArray();
+				for (const JsonValue& entry : target[KEY_REMOVED_CHILDREN].GetArray()) {
+					if (entry.IsString() && entry.AsString() == name) continue;
+					removed.PushBack(entry);
+				}
+				if (removed.Size() == 0) {
+					EraseKey(target, KEY_REMOVED_CHILDREN);
+				} else {
+					target.Set(KEY_REMOVED_CHILDREN, std::move(removed));
+				}
+				return true;
+			});
 	}
 }

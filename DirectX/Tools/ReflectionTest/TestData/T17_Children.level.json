@@ -1,0 +1,28 @@
+// T17 (b) 子の override の試験用データ(設計書/エディタ/E12_override編集.md)。参照ノード TreeRef は T17_Tree.prefab.json を指す。
+//   overrides.children:
+//     Arm        : 基準にある子への patch。その下に孫 Hand への patch(Transform.scale)
+//     AddedInline: override で足した実体の子。その下に足した孫 AddedGrand
+//     AddedRef   : override で足した参照の子(overrides.name で解決後の名前は AddedRefRenamed)。その子孫は読み取り専用
+//     AddedOwn   : override で足した実体の子で、自分の overrides を持つ(その子孫は読み取り専用)
+// T6 の往復の件数を変えないため、T6 の往復(TestData の走査)の対象からは外す(名前が T17_ で始まるファイル)。
+{
+  "name": "T17_Children",
+  "entities": [
+    { "name": "TreeRef", "prefab": "T17_Tree.prefab.json",
+      "overrides": {
+        "children": [
+          { "name": "Arm",
+            "children": [
+              { "name": "Hand", "components": { "Transform": { "scale": [2, 2, 2] } } }
+            ] },
+          { "name": "AddedInline", "components": { "Transform": { "position": [0, 0, 5] } },
+            "children": [
+              { "name": "AddedGrand", "components": { "Transform": { "position": [0, 1, 0] } } }
+            ] },
+          { "name": "AddedRef", "prefab": "T6_Base.prefab.json", "overrides": { "name": "AddedRefRenamed" } },
+          { "name": "AddedOwn", "components": { "Transform": { "position": [0, 0, 0] } },
+            "overrides": { "components": { "Transform": { "scale": [3, 3, 3] } } } }
+        ]
+      } }
+  ]
+}

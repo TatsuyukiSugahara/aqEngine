@@ -1,0 +1,19 @@
+// T17 (b) 子の override の試験用 Prefab(設計書/エディタ/E12_override編集.md)。T17_Children.level.json の参照ノードが指す。
+//   Arm  : 孫 Hand を持つ子(孫への patch を試す)
+//   Twin : 同名の兄弟が 2 つ(読み取り専用の判定を試す)
+// T6 の往復の件数を変えないため、T6 の往復(TestData の走査)の対象からは外す(名前が T17_ で始まるファイル)。
+{
+  "name": "T17Tree",
+  "components": {
+    "Transform": { "position": [0, 0, 0] },
+    "Spawner": { "interval": 1.0 }
+  },
+  "children": [
+    { "name": "Arm", "components": { "Transform": { "position": [1, 0, 0] } },
+      "children": [
+        { "name": "Hand", "components": { "Transform": { "position": [0, 1, 0] } } }
+      ] },
+    { "name": "Twin", "components": { "Transform": { "position": [0, 0, 1] } } },
+    { "name": "Twin", "components": { "Transform": { "position": [0, 0, 2] } } }
+  ]
+}

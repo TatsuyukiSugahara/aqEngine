@@ -2,9 +2,11 @@
 #include "CommandHistory.h"
 #include "Commands/IEditorCommand.h"
 #include "Level/LevelId.h"
+#include "Util/SimpleJson.h"
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 
@@ -32,6 +34,21 @@ namespace editor
 	 */
 	class EditorContext
 	{
+	public:
+		/**
+		 * 参照ノードの仮想の子の木(エディタ E12b)。版番号が変わったときだけ作り直す(ファイルを読むので毎フレームは作らない)。
+		 * HierarchyPanel と InspectorPanel が共有する
+		 */
+		struct ReferenceTree
+		{
+			bool                ok = false;   // 解決できた(できなければ error に理由)
+			std::string         error;
+			aq::util::JsonValue resolved;     // LevelEditModel::ResolveReferenceTree(override を当てた後の木)
+			aq::util::JsonValue base;         // LevelEditModel::ResolveReferenceBase(この参照ノードの override を当てる前の木)
+			aq::util::JsonValue overrides;    // LevelEditModel::GetReferenceOverrides
+		};
+
+
 	private:
 		/** モデル全体を入れ替える操作(コマンドにしない。取り消しの対象外) */
 		enum class FileRequest : uint8_t
@@ -65,6 +82,13 @@ namespace editor
 
 		/** 選択中のノード ID(0 = 選択なし) */
 		uint32_t selectedId_ = 0;
+
+		/** 選択中の仮想の子の道筋(エディタ E12b。空なら selectedId_ のノードそのもの) */
+		std::vector<std::string> selectedChildPath_;
+
+		/** 参照ノードの仮想の子の木(キーはノード ID)と、作ったときの版番号(違えば全部捨てる) */
+		std::unordered_map<uint32_t, ReferenceTree> referenceTrees_;
+		uint32_t                                    referenceTreesVersion_ = UINT32_MAX;
 
 		/** 実行したコマンドの履歴と保存の印(変更の有無はここから求める) */
 		CommandHistory history_;
@@ -118,10 +142,32 @@ namespace editor
 		/** 編集モデル(Level エディタのパネルが無ければ nullptr)。パネルはこれを読むだけ */
 		const aq::level::LevelEditModel* GetModel() const;
 
-		/** 選択中のノード ID(0 = 選択なし)。モデルが変わって消えたノードは ApplyPending が外す */
+		/**
+		 * 選択中のノード ID(0 = 選択なし)。モデルが変わって消えたノードは ApplyPending が外す。
+		 * 仮想の子を選んでいるときも、ここは親の参照ノードの ID を返す。ノードそのものへの操作(ギズモなど)は
+		 * IsVirtualChildSelected が false のときだけ行う
+		 */
 		inline uint32_t GetSelectedId() const               { return selectedId_; }
-		inline void     SetSelectedId(const uint32_t nodeId) { selectedId_ = nodeId; }
-		inline void     ClearSelection()                     { selectedId_ = 0; }
+		inline void     SetSelectedId(const uint32_t nodeId) { selectedId_ = nodeId; selectedChildPath_.clear(); }
+		inline void     ClearSelection()                     { selectedId_ = 0; selectedChildPath_.clear(); }
+
+		/**
+		 * 仮想の子の選択(エディタ E12b)。道筋が解決できなくなったら ApplyPending が選択を外す
+		 */
+		inline const std::vector<std::string>& GetSelectedChildPath() const { return selectedChildPath_; }
+		inline bool IsVirtualChildSelected() const { return selectedId_ != 0 && !selectedChildPath_.empty(); }
+		inline void SetSelectedChild(const uint32_t nodeId, const std::vector<std::string>& path)
+		{
+			selectedId_        = nodeId;
+			selectedChildPath_ = path;
+		}
+
+		/**
+		 * 参照ノードの仮想の子の木(エディタ E12b)。今の版番号で作っていなければ作る(ファイルを読む)。
+		 * 参照ノードでない・モデルが無ければ nullptr。解決に失敗したら ok が false の木を返す(同じ版のうちは作り直さない)。
+		 * 返す値は次に版番号が変わるまで有効
+		 */
+		const ReferenceTree* GetReferenceTree(const uint32_t nodeId);
 
 		/** 保存した時点から変わっているか(履歴の今の状態が保存の印と違う) */
 		inline bool               IsDirty() const              { return !history_.IsAtSavedState(); }

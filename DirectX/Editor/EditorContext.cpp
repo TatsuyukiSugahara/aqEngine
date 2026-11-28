@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "EditorContext.h"
 #include "PlayModeController.h"
+#include "OverrideEdit.h"
 #include "Core/AppHost.h"
 #include "Level/LevelEditModel.h"
 #include "Level/LevelManager.h"
@@ -154,7 +155,15 @@ namespace editor
 
 		// 削除などで消えたノードの選択を外す。自己テストなど外からモデルが変わったときもここで外れる
 		if (selectedId_ != 0 && model->FindNode(selectedId_) == nullptr) {
-			selectedId_ = 0;
+			ClearSelection();
+		}
+
+		// 仮想の子の道筋が、変わったモデルの解決結果でたどれなくなったら選択を外す(今のノードの扱いと同じ。エディタ E12b)
+		if (IsVirtualChildSelected()) {
+			const ReferenceTree* tree = GetReferenceTree(selectedId_);
+			if (tree == nullptr || !tree->ok || OverrideEdit::FindResolvedNode(tree->resolved, selectedChildPath_) == nullptr) {
+				ClearSelection();
+			}
 		}
 
 		// プレビューの置き換えはここで直接行う(完了待ちを 1 フレームに 1 回にまとめる。
@@ -231,7 +240,7 @@ namespace editor
 			currentPath_.clear();
 			// モデル全体を入れ替えたので、前のモデルへの取り消しは使えない
 			history_.MarkCleanEmpty();
-			selectedId_ = 0;
+			ClearSelection();
 			++version_;
 			statusMessage_.clear();
 			aq::StartupLog("[editor] level new");
@@ -245,7 +254,7 @@ namespace editor
 			}
 			currentPath_ = path;
 			history_.MarkCleanEmpty();
-			selectedId_ = 0;
+			ClearSelection();
 			++version_;
 			statusMessage_.clear();
 			aq::StartupLog(("[editor] level open: " + path).c_str());
@@ -261,7 +270,7 @@ namespace editor
 			}
 			// モデルは入れ替えないので履歴は残す(保存の後も取り消せる)
 			history_.MarkSaved();
-			selectedId_ = 0;
+			ClearSelection();
 			++version_;
 			statusMessage_.clear();
 			aq::StartupLog(("[editor] level save: " + currentPath_).c_str());
@@ -290,7 +299,7 @@ namespace editor
 			} else {
 				history_.MarkSaved();
 			}
-			selectedId_ = 0;
+			ClearSelection();
 			++version_;
 			statusMessage_.clear();
 			aq::StartupLog(("[editor] level save as: " + path).c_str());
@@ -343,6 +352,30 @@ namespace editor
 	const aq::level::LevelEditModel* EditorContext::GetModel() const
 	{
 		return FindModel();
+	}
+
+
+	const EditorContext::ReferenceTree* EditorContext::GetReferenceTree(const uint32_t nodeId)
+	{
+		// 版番号が変わったら全部捨てる(消えたノード・変わった override の木を残さない)
+		if (referenceTreesVersion_ != version_) {
+			referenceTrees_.clear();
+			referenceTreesVersion_ = version_;
+		}
+		const auto found = referenceTrees_.find(nodeId);
+		if (found != referenceTrees_.end()) return &found->second;
+
+		const aq::level::LevelEditModel* model = GetModel();
+		if (model == nullptr) return nullptr;
+		const aq::ecs::PrefabEditNode* node = model->FindNode(nodeId);
+		if (node == nullptr || node->prefabRef.empty()) return nullptr;
+
+		// 失敗しても同じ版のうちは作り直さない(ファイルを毎フレーム読まない)
+		ReferenceTree tree;
+		tree.ok = model->ResolveReferenceTree(nodeId, tree.resolved, &tree.error)
+		       && model->ResolveReferenceBase(nodeId, tree.base, &tree.error)
+		       && model->GetReferenceOverrides(nodeId, tree.overrides);
+		return &referenceTrees_.emplace(nodeId, std::move(tree)).first->second;
 	}
 
 

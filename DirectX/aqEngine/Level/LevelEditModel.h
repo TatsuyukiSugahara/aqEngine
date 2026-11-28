@@ -259,6 +259,13 @@ namespace aq
 			 */
 			bool ResolveReferenceBase(uint32_t id, util::JsonValue& outNode, std::string* error = nullptr) const;
 
+			/**
+			 * 参照ノードの解決結果の木（PrefabSerializer::FromJson(PrefabNodeToJson(node), baseDir) の根のノード。
+			 * { name, components, children } の canonical な JSON。override は子まで当たった後）を outNode へ返す（エディタ E12b の仮想の子）。
+			 * 失敗の条件は ResolveReferenceComponents と同じ。ファイルを読むので、毎フレームは呼ばない
+			 */
+			bool ResolveReferenceTree(uint32_t id, util::JsonValue& outNode, std::string* error = nullptr) const;
+
 
 		public:
 			/** 完了待ち・Flush・前回プレビューのアンロード・Flush・登録の解除を行う（新しいプレビューは作らない） */

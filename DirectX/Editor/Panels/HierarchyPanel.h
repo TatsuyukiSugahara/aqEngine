@@ -1,5 +1,8 @@
 #pragma once
 #include "ECS/PrefabEditNodeOps.h"
+#include "Util/SimpleJson.h"
+#include "../EditorContext.h"
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -16,19 +19,32 @@ namespace aq
 
 namespace editor
 {
-	class EditorContext;
-
-
-
-
 	/**
 	 * ヒエラルキー(編集中の Level のノードの木)。
-	 * モデルは const で読むだけで、ツリーの操作要求は同じフレームのうちにノード ID に直してコマンドとして積む
+	 * モデルは const で読むだけで、ツリーの操作要求は同じフレームのうちにノード ID に直してコマンドとして積む。
+	 * 参照ノードの下には、解決結果の子を仮想の子として灰色で出す(ドラッグできない。エディタ E12b)
 	 */
 	class HierarchyPanel
 	{
 	private:
 		using NodeList = std::vector<std::unique_ptr<aq::ecs::PrefabEditNode>>;
+		using PathList = std::vector<std::string>;
+
+		/** 仮想の子への操作要求の種類(エディタ E12b) */
+		enum class VirtualOpKind : uint8_t
+		{
+			Select,     // 仮想の子を選ぶ
+			AddChild,   // path の子として override で子を足す(path が空なら参照ノードの子)
+			Delete,     // path の子を消す
+		};
+
+		/** 仮想の子への操作要求(参照ノードの ID と道筋で指すので、フレームをまたいでも有効) */
+		struct VirtualOp
+		{
+			VirtualOpKind kind   = VirtualOpKind::Select;
+			uint32_t      nodeId = 0;
+			PathList      path;
+		};
 
 
 	public:
@@ -51,14 +67,29 @@ namespace editor
 		 */
 		void DrawRootHeader(EditorContext& context, const aq::level::LevelEditModel& model, const char* label, const int subLevelIndex);
 
-		/** ルート列の木を描き、操作要求を ops へ足す */
-		void DrawNodeList(const NodeList& list, const aq::ecs::PrefabTreeDrawOptions& options,
-		                  std::vector<aq::ecs::PrefabNodeOp>& ops);
+		/** ルート列の木を描き、操作要求を ops / virtualOps へ足す */
+		void DrawNodeList(EditorContext& context, const NodeList& list, const aq::ecs::PrefabTreeDrawOptions& options,
+		                  std::vector<aq::ecs::PrefabNodeOp>& ops, std::vector<VirtualOp>& virtualOps);
+
+		/**
+		 * ノード 1 つとその子孫を描く(PrefabNodeDrawTree と同じ描き方と操作要求)。
+		 * 参照ノードは右クリックの Add Child を override の子の追加にし、開くと仮想の子を出す
+		 */
+		void DrawNodeTree(EditorContext& context, const aq::ecs::PrefabEditNode* node, const aq::ecs::PrefabTreeDrawOptions& options,
+		                  const int depth, std::vector<aq::ecs::PrefabNodeOp>& ops, std::vector<VirtualOp>& virtualOps);
+
+		/** 解決結果のノード resolvedNode の子を仮想の子として描く(parentPath はそのノードの道筋) */
+		void DrawVirtualChildren(EditorContext& context, const uint32_t nodeId, const EditorContext::ReferenceTree& tree,
+		                         const aq::util::JsonValue& resolvedNode, const PathList& parentPath, const int depth,
+		                         std::vector<VirtualOp>& virtualOps);
 
 
 	private:
 		/** ツリーの操作要求をノード ID に直し、選択の更新かコマンドにする(要求のポインタはこのフレームのうちだけ有効) */
 		static void ApplyTreeOps(EditorContext& context, const std::vector<aq::ecs::PrefabNodeOp>& ops);
+
+		/** 仮想の子への操作要求を、選択の更新か SetOverridesCommand にする */
+		static void ApplyVirtualOps(EditorContext& context, const std::vector<VirtualOp>& virtualOps);
 
 		/**
 		 * parent の子の末尾に、assetPath の Prefab の参照ノードを作るコマンドを積む

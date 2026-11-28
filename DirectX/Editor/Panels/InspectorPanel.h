@@ -2,6 +2,7 @@
 #include "ECS/AlignedStorage.h"
 #include "Util/SimpleJson.h"
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -69,6 +70,7 @@ namespace editor
 		/** 編集用の写しと、作ったときの対象・版番号 */
 		std::vector<ComponentCopy> copies_;
 		uint32_t                   copiesNodeId_  = 0;
+		std::vector<std::string>   copiesPath_;              // 仮想の子の道筋(空なら copiesNodeId_ のノードそのもの。エディタ E12b)
 		uint32_t                   copiesVersion_ = 0;
 		bool                       copiesValid_   = false;   // false なら次に描くときに作り直す
 
@@ -77,11 +79,18 @@ namespace editor
 		std::string resolveError_;
 
 		/**
-		 * 参照ノードの override と基準(エディタ E12a)。写しを作り直すとき(版番号が変わったとき)だけ取る。
-		 * 印の判定・元に戻す・コンポーネントの追加と削除と復元の候補に使う
+		 * 参照ノードの override と基準(エディタ E12a / E12b)。写しを作り直すとき(版番号が変わったとき)だけ取る。
+		 * 印の判定・元に戻す・コンポーネントの追加と削除と復元の候補に使う。仮想の子では、道筋の先の項目と基準の木のその子のもの
 		 */
-		aq::util::JsonValue overrides_      = aq::util::JsonValue::MakeObject();   // LevelEditModel::GetReferenceOverrides
-		aq::util::JsonValue baseComponents_ = aq::util::JsonValue::MakeObject();   // ResolveReferenceBase の根の components
+		aq::util::JsonValue overrides_      = aq::util::JsonValue::MakeObject();   // 根は GetReferenceOverrides、仮想の子は patch の項目(足した子は項目そのもの)
+		aq::util::JsonValue baseComponents_ = aq::util::JsonValue::MakeObject();   // 基準の木のその子の components(足した子は空)
+		aq::util::JsonValue baseTree_       = aq::util::JsonValue::MakeObject();   // ResolveReferenceBase の木(変換が道筋の段の種類を決めるのに使う)
+
+		/** 仮想の子の状態(エディタ E12b。根は足した子でなく読み取り専用でもない) */
+		bool                     targetIsAdded_  = false;   // override で足した子(またはその子孫)
+		bool                     targetReadOnly_ = false;   // 同名の兄弟・足した参照の子など
+		std::string              readOnlyReason_;
+		std::vector<std::string> removedChildren_;          // Removed children に出す名前
 
 		/**
 		 * フィールドの右クリックの Revert(エディタ E12a)。右ボタンを押したフレームに控え、離したフレームに
@@ -117,7 +126,7 @@ namespace editor
 	private:
 		/** 選択中のノードの中身(名前、参照先、コンポーネント、Add Component) */
 		void DrawNode(EditorContext& context, const aq::level::LevelEditModel& model, const aq::ecs::PrefabEditNode& node,
-		              const uint32_t nodeId);
+		              const uint32_t nodeId, const std::vector<std::string>& childPath);
 
 		/** 名前の入力。Enter か項目から外れたときに、値が変わっていれば RenameNodeCommand を積む */
 		void DrawName(EditorContext& context, const aq::ecs::PrefabEditNode& node, const uint32_t nodeId);
@@ -154,12 +163,21 @@ namespace editor
 		/** 参照ノードの末尾の「Removed components」の折りたたみと Restore(エディタ E12a) */
 		void DrawRemovedComponents(EditorContext& context, const uint32_t nodeId);
 
+		/** 参照ノード・仮想の子の末尾の「Removed children」の折りたたみと Restore(エディタ E12b) */
+		void DrawRemovedChildren(EditorContext& context, const uint32_t nodeId);
+
+		/** 道筋の先の項目への override の変換(引数は override の JSON・基準の木・道筋) */
+		using OverrideEditFn = std::function<bool(aq::util::JsonValue&, const aq::util::JsonValue&, const std::vector<std::string>&)>;
+
+		/** 写しを作ったときの基準の木と道筋で edit を当てる SetOverridesCommand を積む */
+		void SubmitOverrideEdit(EditorContext& context, const uint32_t nodeId, const char* commandName, const OverrideEditFn& edit);
+
 		/** 基準(この参照ノードの override を当てる前)に typeName があるか */
 		bool IsInBase(const std::string& typeName) const;
 
-		/** 写しをモデルから作り直す */
-		void RebuildCopies(const EditorContext& context, const aq::level::LevelEditModel& model, const aq::ecs::PrefabEditNode& node,
-		                   const uint32_t nodeId);
+		/** 写しをモデルから作り直す(参照ノードは EditorContext の仮想の子の木から、道筋の先の子の値で作る) */
+		void RebuildCopies(EditorContext& context, const aq::level::LevelEditModel& model, const aq::ecs::PrefabEditNode& node,
+		                   const uint32_t nodeId, const std::vector<std::string>& childPath);
 
 		/**
 		 * 1 つのコンポーネントのこのフレームの編集イベントを、控えとコマンドにする。
