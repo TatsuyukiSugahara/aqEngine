@@ -280,6 +280,7 @@ aqEngine の概要設計、バックエンド詳細、データ仕様、移植�
 - (2026-11-25 発見)**エディタの Prefab の参照パスの計算は字句だけで行い、シンボリックリンクを解決しない。**[PrefabAuthoring.cpp](../Editor/PrefabAuthoring.cpp) の `MakeReferencePath` / `RebaseReference` は `lexically_relative` を使うので、基準のディレクトリと Prefab のパスの片方だけがリンクを含む絶対パスだと、`..` の列が実際のフォルダとずれる。通常の使い方(どちらも作業ディレクトリからの `Assets/...`)では起きない。直すなら、両方を `weakly_canonical` にしてから相対にする(エディタ全体設計 7.10 節「E9b の結果」)。
 - (2026-11-26 記録)**スクリーン → ワールドのレイの計算が 3 か所にある。**エディタのシーンビュー(E11a)で `Camera::ScreenPointToRay` を足したが、[HeightmapPainter.cpp](../aqEngine/Terrain/HeightmapPainter.cpp) と [SplatmapPainter.cpp](../aqEngine/Terrain/SplatmapPainter.cpp) の私的な `ScreenToRay` は挙動を変えないために置き換えていない。直すなら、2 つを `Camera::ScreenPointToRay` に置き換える(引数の正規化座標の取り方に注意。エディタ/E11_シーンビュー.md の 4.)。
 - (2026-11-26 記録)**エディタのギズモでドラッグしている間、ワールド行列を焼き込んだエンティティ(ベイク済みの `InstancedPointList` など)は動かない。**確定した後のプレビューの作り直しで正しい位置になる。詳細は [エディタ/E11_シーンビュー.md の 7.](エディタ/E11_シーンビュー.md#7-ギズモe11c)。
+- (2026-11-29 記録)**UI の画像の `fillDir`(塗る向き)が描画で無視され、`fillAmount` は常に右向き(幅)にだけ効く。**[UIBatchRenderer.cpp](../aqEngine/UI/Rendering/UIBatchRenderer.cpp) の `GenerateQuad` に `(void)fillDir; // TODO: Left/Up/Down 対応` がある。`UIImageComponent` は `Left` / `Up` / `Down` を受け付けるので、指定しても黙って右向きになる。マジックダンジョンでは使わずに回避した(Game/Design/MagicDungeon/04_UI設計.md §2。設計の Codex レビューで発見)。
 
 ## 文書管理方針
 
