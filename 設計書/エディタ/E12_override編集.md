@@ -191,17 +191,19 @@ E12 を 3 段に分ける。**E12a: 根のコンポーネントの override**(�
 - E12c: `Prefab` の行の右クリックに `Revert All` と `Apply to Prefab`。確認のモーダルの文言は設計どおり。Apply で根の `Transform` が Prefab のファイルへ書かれ(`.tmp` は残らない)、`(overridden)` と帯が消えて値は同じ、子の override(`Arm` の値、足した `Node`)は残る。ログに `[editor] prefab applied:`、タイトルは `*`、Edit メニューの Undo / Redo が無効(履歴が消えた)。
 - 気づいたこと: 確認のモーダルとログのパスが `Assets/Levels/../Prefabs/E12Check.prefab.json` と `..` を含んだまま出る(指す先は正しい)。README の既知の課題に記録した。
 - 閉じる: `CloseMainWindow` で 15 秒以内に終わり、`[crash]` のログは無い(自分で起動したプロセスではないので終了コードは取れていない)。
-- **未確認**: 参照ノードをギズモで動かしたときの確定、参照ノードの Add Component、Revert All の実行、ドラッグ中の右クリックで Revert のメニューが開かないこと、Release 構成での操作、操作感のユーザー確認。
+- 追加の確認(2026-11-30、Editor_Release・D3D12。同じ確認用のファイルを作り直して確認し、後で消した): 参照ノードをギズモの X 軸でドラッグすると `position` の X が変わって `command: Set Field` が 1 件だけ積まれ(`SetOverridesCommand`)、Ctrl+Z で戻る。参照ノードの Add Component(Gameplay → Spawner)で `Spawner (added)` が付き、既定値が全フィールドの override として書かれる(全フィールドに帯)。帯のある `Interval` を左ドラッグ中に右ボタンを押して離すと、ImGui がドラッグを取り消し、Revert のメニューは開かない(取り消しの直後と左ボタンを離した後の 2 枚で確認)。Revert All で `Transform` が基準の値に戻り、足した `Spawner` が消えて印が無くなり、Ctrl+Z で両方が戻る。閉じると 15 秒以内に終わり `[crash]` は無い。
+- 気づいたこと(E12 の前からある): 右クリックでドラッグを取り消すと、値は元のままなのに `command: Set Field` が積まれる。実体ノード(`SetFieldCommand`)でも同じなので、編集イベントの Visitor(E6)の挙動。README の既知の課題に記録した。
+- **未確認**: 操作感のユーザー確認。
 
 ## 評価チェックリスト
 
 ### E12a 根のコンポーネントの override
 
 - [x] override されているフィールドとコンポーネントに印が付く(T17(a) と Editor での確認)
-- [x] フィールド・コンポーネント・参照ノード全体の Revert で override が消え、Undo で戻る(変換とコマンドは T17(a)。Editor ではフィールドの Revert と Undo を操作で確認。Revert All は未操作)
+- [x] フィールド・コンポーネント・参照ノード全体の Revert で override が消え、Undo で戻る(変換とコマンドは T17(a)。Editor ではフィールドの Revert・Revert All と Undo を操作で確認)
 - [x] 参照ノードでコンポーネントを足す・消す・戻すことができ、Undo で戻る(同上)
 - [x] `GetReferenceOverrides` → `SetReferenceOverrides` の往復でモデルが変わらない(名前の変更・登録されていない型を含む)
-- [x] 参照ノードの値の編集(インスペクター・ギズモ)が `SetOverridesCommand` になり、編集と Revert を混ぜた Undo で元の JSON に戻る(混ぜた Undo は T17(a)。Editor ではインスペクターの値の編集を確認。ギズモは未操作)
+- [x] 参照ノードの値の編集(インスペクター・ギズモ)が `SetOverridesCommand` になり、編集と Revert を混ぜた Undo で元の JSON に戻る(混ぜた Undo は T17(a)。Editor ではインスペクターの値の編集とギズモの確定を確認)
 - [x] T17(a) が PASS
 
 ### E12b 子の override
