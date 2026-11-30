@@ -181,28 +181,40 @@ E12 を 3 段に分ける。**E12a: 根のコンポーネントの override**(�
   - インスペクターの `Apply to Prefab` は、根のコンポーネントの override が無いときも無効にする(ツールチップ `No component overrides to apply`)。適用できるかの判定は写しを作り直すとき(版番号ごと)だけ行う。
   - `LevelEditModel.cpp` の使わなくなった `<filesystem>` / `<system_error>` の include を外した。
 
+## Editor での確認(2026-11-28、Windows 機、Editor_Debug・D3D12)
+
+- 自己テスト(`-editor-selftest`)は Debug / Release とも 5 回一致で PASS、終了コード 0。
+- 確認用の Prefab(`Assets/Prefabs/E12Check.prefab.json`。根に SkeletalMesh、子に孫を持つ `Arm` と同名の `Twin` 2 つ)と Level(`Assets/Levels/E12Check.level.json`。参照ノード `Ref` と実体ノード `Solid`)を一時的に作り、Claude の自動操作(`PrintWindow` で撮影、`SetCursorPos` + `mouse_event` / `keybd_event`)で確かめた。確認の後に両方を消した。
+- E12a: `Ref` のインスペクターで `Transform (overridden)` と、override している `position` / `scale` の左にだけ青い帯が出る。`scale` の上の右クリックで `Revert scale` が出て、押すと基準の 1.0 に戻って帯が消え、Ctrl+Z で 10 に戻り `*` も消える。`Skeletal Mesh` の見出しの右クリックは、override していないので `Revert` が無効、`Remove Component` で外れて「Removed components」に出て、`Restore` で戻る。
+- E12b: ヒエラルキーに仮想の子(灰色の `Arm` / `Hand`、`[dup]` 付きの `Twin` 2 つ)が出て、プレビューの木と同じ形。`Arm` を選ぶと名前が読み取り専用・`Child of Ref` で解決済みの値が出る。`position` の Y をドラッグすると `Transform (overridden)` と帯が付く。`Arm` の右クリックの `Add Child` で `Node` が足され(見出しは `(added)`)、`Hand` の `Delete` で消えて `Arm` の「Removed children」に出て、`Restore` で戻る。`[dup]` の `Twin` は読み取り専用で理由が黄色で出て、右クリックの `Add Child` / `Delete` が無効。
+- 写したヒエラルキーの描画: 実体ノードのドラッグ(新しい `Entity` を `Solid` の上へ)で子になり、コンテンツブラウザの Prefab を `Solid` の上へドロップすると参照ノードが置かれて、その下にも仮想の子が出る(どちらも今までどおり)。
+- E12c: `Prefab` の行の右クリックに `Revert All` と `Apply to Prefab`。確認のモーダルの文言は設計どおり。Apply で根の `Transform` が Prefab のファイルへ書かれ(`.tmp` は残らない)、`(overridden)` と帯が消えて値は同じ、子の override(`Arm` の値、足した `Node`)は残る。ログに `[editor] prefab applied:`、タイトルは `*`、Edit メニューの Undo / Redo が無効(履歴が消えた)。
+- 気づいたこと: 確認のモーダルとログのパスが `Assets/Levels/../Prefabs/E12Check.prefab.json` と `..` を含んだまま出る(指す先は正しい)。README の既知の課題に記録した。
+- 閉じる: `CloseMainWindow` で 15 秒以内に終わり、`[crash]` のログは無い(自分で起動したプロセスではないので終了コードは取れていない)。
+- **未確認**: 参照ノードをギズモで動かしたときの確定、参照ノードの Add Component、Revert All の実行、ドラッグ中の右クリックで Revert のメニューが開かないこと、Release 構成での操作、操作感のユーザー確認。
+
 ## 評価チェックリスト
 
 ### E12a 根のコンポーネントの override
 
-- [ ] override されているフィールドとコンポーネントに印が付く(判定と `drawEditPtr` の矩形は T17(a) で確認。画面の見え方は未確認)
-- [x] フィールド・コンポーネント・参照ノード全体の Revert で override が消え、Undo で戻る(変換とコマンドを T17(a) で確認。インスペクターからの操作は未確認)
+- [x] override されているフィールドとコンポーネントに印が付く(T17(a) と Editor での確認)
+- [x] フィールド・コンポーネント・参照ノード全体の Revert で override が消え、Undo で戻る(変換とコマンドは T17(a)。Editor ではフィールドの Revert と Undo を操作で確認。Revert All は未操作)
 - [x] 参照ノードでコンポーネントを足す・消す・戻すことができ、Undo で戻る(同上)
 - [x] `GetReferenceOverrides` → `SetReferenceOverrides` の往復でモデルが変わらない(名前の変更・登録されていない型を含む)
-- [x] 参照ノードの値の編集(インスペクター・ギズモ)が `SetOverridesCommand` になり、編集と Revert を混ぜた Undo で元の JSON に戻る(混ぜた Undo は T17(a)。インスペクター・ギズモの経路はコードで確認、操作は未確認)
+- [x] 参照ノードの値の編集(インスペクター・ギズモ)が `SetOverridesCommand` になり、編集と Revert を混ぜた Undo で元の JSON に戻る(混ぜた Undo は T17(a)。Editor ではインスペクターの値の編集を確認。ギズモは未操作)
 - [x] T17(a) が PASS
 
 ### E12b 子の override
 
-- [ ] 参照ノードの下に仮想の子が出て、選ぶとインスペクターに解決済みの値が出る(画面は未確認)
-- [x] 子の値を変える・戻す、子のコンポーネントを足す・消す・戻す、子を足す・消す・戻すことができ、Undo で戻る(変換とコマンドを T17(b) で確認。ヒエラルキー・インスペクターからの操作は未確認)
-- [x] 同名の兄弟がある子と、override で足した参照の子は読み取り専用になる(判定を T17(b) で確認。画面の表示は未確認)
+- [x] 参照ノードの下に仮想の子が出て、選ぶとインスペクターに解決済みの値が出る(Editor での確認)
+- [x] 子の値を変える・戻す、子のコンポーネントを足す・消す・戻す、子を足す・消す・戻すことができ、Undo で戻る(変換とコマンドは T17(b)。Editor では子の値の変更・子の追加・削除・復元を操作で確認。子のコンポーネントの操作は未操作)
+- [x] 同名の兄弟がある子と、override で足した参照の子は読み取り専用になる(判定は T17(b)。Editor で `[dup]` の子の読み取り専用と理由の表示を確認。足した参照の子は Editor では未操作)
 - [x] T17(b) が PASS
 
 ### E12c Prefab への適用
 
 - [x] 根のコンポーネントの override を参照先へ書き、override が消え、解決結果が変わらない(T17(c))
 - [x] 根が参照の Prefab・根に `overrides` がある Prefab では適用できず、理由が出る(判定と理由は T17(c)。ツールチップの表示は未確認)
-- [ ] 適用は実際のファイルのパスに書き、履歴が消えて dirty になる(実際のパスへの書き込みは T17(c)。`EditorContext` の履歴を消す処理は試験で作れず未確認)
+- [x] 適用は実際のファイルのパスに書き、履歴が消えて dirty になる(書き込みは T17(c)、履歴が消えて dirty になることは Editor での確認)
 - [x] 書き込みは一時ファイル → rename で、先頭のコメントと読めない型と子が残る(T17(c))
 - [x] T17(c) が PASS
