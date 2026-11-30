@@ -282,6 +282,7 @@ aqEngine の概要設計、バックエンド詳細、データ仕様、移植�
 - (2026-11-26 記録)**エディタのギズモでドラッグしている間、ワールド行列を焼き込んだエンティティ(ベイク済みの `InstancedPointList` など)は動かない。**確定した後のプレビューの作り直しで正しい位置になる。詳細は [エディタ/E11_シーンビュー.md の 7.](エディタ/E11_シーンビュー.md#7-ギズモe11c)。
 - (2026-11-28 記録)**ノードの木の描き方が 2 か所にある。**エディタ E12b で参照ノードの下に仮想の子を描くため、[HierarchyPanel.cpp](../Editor/Panels/HierarchyPanel.cpp) の `DrawNodeTree` に [PrefabEditNodeOps.cpp](../aqEngine/ECS/PrefabEditNodeOps.cpp) の `PrefabNodeDrawTree` の描画とドラッグ&ドロップを写した(エンジンの関数に参照ノードの下へ描く口が無く、Game.exe の Level / Prefab エディタ(v1)が使うので変えなかった)。片方だけ直すと挙動がずれる。直すなら、`PrefabNodeDrawTree` にノードを描いた後に呼ぶ関数(`PrefabTreeDrawOptions` のコールバック)を足し、Editor はそれで仮想の子を描く(エディタ/E12_override編集.md「E12b の結果」)。
 - (解決済 2026-11-28)**ReflectionTest の T15 (b) `CreatePrefabFromNode` の「prefab が書き換わる」3 件が、一時フォルダと試験データのドライブが違う Windows 機で FAIL した。**試験は一時フォルダ(`temp_directory_path`、C:)に Prefab を作り、試験データ(Z: のリポジトリ)への参照が相対になることを期待していたが、ドライブが違うと `lexically_relative` が空になり、[PrefabAuthoring.cpp](../Editor/PrefabAuthoring.cpp) の `MakeReferencePath` は絶対パスへ落とす(製品の挙動としては正しい)。試験を、相対パスを作れないときは試験データの Prefab を指す絶対パスを期待する形に直した(エディタ E9 の Windows 機での確認で発見)。
+- (2026-11-29 記録)**UI の画像の `fillDir`(塗る向き)が描画で無視され、`fillAmount` は常に右向き(幅)にだけ効く。**[UIBatchRenderer.cpp](../aqEngine/UI/Rendering/UIBatchRenderer.cpp) の `GenerateQuad` に `(void)fillDir; // TODO: Left/Up/Down 対応` がある。`UIImageComponent` は `Left` / `Up` / `Down` を受け付けるので、指定しても黙って右向きになる。マジックダンジョンでは使わずに回避した(Game/Design/MagicDungeon/04_UI設計.md §2。設計の Codex レビューで発見)。
 
 ## 文書管理方針
 
