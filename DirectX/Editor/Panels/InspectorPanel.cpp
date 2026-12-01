@@ -807,8 +807,16 @@ namespace editor
 				// 操作を閉じてコマンドにする。変更前の値はコマンドが実行の時点のモデルから取るので、控えは渡さない
 				// (控えが無い(起きないはず)ときも、値はモデルへ送る)
 				std::vector<OpenEdit>::iterator found = FindOpenEdit(nodeId, typeName, event.key);
+				// 操作の終わりの値が Begin の値と同じなら何も積まない。ドラッグを右クリックで取り消すと ImGui は値を元に戻すが、
+				// 編集イベントは操作中に一度でも値が変わったことしか見ないので Commit になる(変化の無い履歴を残さない)
+				const bool unchanged = (found != openEdits_.end())
+					&& aq::util::JsonSerializer::Stringify(found->before) == aq::util::JsonSerializer::Stringify(event.value);
 				if (found != openEdits_.end()) {
 					openEdits_.erase(found);
+				}
+				if (unchanged) {
+					copiesValid_ = false;
+					break;
 				}
 				if (!isReference) {
 					context.Submit(std::make_unique<SetFieldCommand>(nodeId, typeName, event.key, event.value));

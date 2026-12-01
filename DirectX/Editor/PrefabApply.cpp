@@ -72,7 +72,12 @@ namespace editor
 			target.reason = "Prefab file not found: " + target.logicalPath;
 			return target;
 		}
-		target.realPath = resolved;
+		// 表示とログで読みやすいよう、"Levels/../Prefabs" のような .. を畳む。フォルダがシンボリックリンクだと字句で畳んだ先が
+		// 別のファイルになることがあるので、同じファイルを指すときだけ畳んだパスを使う
+		const std::string normalized = std::filesystem::path(resolved).lexically_normal().generic_string();
+		std::error_code   equivalentError;
+		const bool        sameFile = std::filesystem::equivalent(std::filesystem::path(resolved), std::filesystem::path(normalized), equivalentError);
+		target.realPath = (sameFile && !equivalentError) ? normalized : resolved;
 
 		const JsonValue root = aq::util::JsonParser::ParseFile(target.realPath.c_str());
 		if (!root.IsObject()) {
