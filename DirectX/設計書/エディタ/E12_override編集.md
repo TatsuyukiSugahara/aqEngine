@@ -193,6 +193,7 @@ E12 を 3 段に分ける。**E12a: 根のコンポーネントの override**(�
 - 閉じる: `CloseMainWindow` で 15 秒以内に終わり、`[crash]` のログは無い(自分で起動したプロセスではないので終了コードは取れていない)。
 - 追加の確認(2026-11-30、Editor_Release・D3D12。同じ確認用のファイルを作り直して確認し、後で消した): 参照ノードをギズモの X 軸でドラッグすると `position` の X が変わって `command: Set Field` が 1 件だけ積まれ(`SetOverridesCommand`)、Ctrl+Z で戻る。参照ノードの Add Component(Gameplay → Spawner)で `Spawner (added)` が付き、既定値が全フィールドの override として書かれる(全フィールドに帯)。帯のある `Interval` を左ドラッグ中に右ボタンを押して離すと、ImGui がドラッグを取り消し、Revert のメニューは開かない(取り消しの直後と左ボタンを離した後の 2 枚で確認)。Revert All で `Transform` が基準の値に戻り、足した `Spawner` が消えて印が無くなり、Ctrl+Z で両方が戻る。閉じると 15 秒以内に終わり `[crash]` は無い。
 - 気づいたこと(E12 の前からある): 右クリックでドラッグを取り消すと、値は元のままなのに `command: Set Field` が積まれる。実体ノード(`SetFieldCommand`)でも同じなので、編集イベントの Visitor(E6)の挙動。README の既知の課題に記録した。
+- 追加の確認(2026-12-02、Editor_Debug・D3D12。Level と 2 つの Prefab を `Assets/Prefabs` に一時的に置いて確認し、後で消した): override で足した参照の子 `AddedRef`(別の Prefab を指す)とその子 `SubChild` がヒエラルキーに出る。`AddedRef` は読み取り専用で理由が出て、右クリックは `Delete` だけが有効(`Add Child` は無効)。`SubChild` も読み取り専用で、`Add Child` と `Delete` の両方が無効。`AddedRef` の `Delete` で子孫ごと消え(足した子なので「Removed children」には入らない)、選択が外れ、Ctrl+Z で戻る。基準の子 `Arm` の Add Component(Spawner)で `Spawner (added)` が付き、見出しの右クリックの `Remove Component` で外れる(足した型なので「Removed components」には入らない)。閉じると `[crash]` は無い。基準の子が持つコンポーネントの Remove と Restore は、確認用の Prefab の子に外せる型が無かったので Editor では行っていない(T17(b) で確認)。
 - **未確認**: 操作感のユーザー確認。
 
 ## 評価チェックリスト
@@ -209,8 +210,8 @@ E12 を 3 段に分ける。**E12a: 根のコンポーネントの override**(�
 ### E12b 子の override
 
 - [x] 参照ノードの下に仮想の子が出て、選ぶとインスペクターに解決済みの値が出る(Editor での確認)
-- [x] 子の値を変える・戻す、子のコンポーネントを足す・消す・戻す、子を足す・消す・戻すことができ、Undo で戻る(変換とコマンドは T17(b)。Editor では子の値の変更・子の追加・削除・復元を操作で確認。子のコンポーネントの操作は未操作)
-- [x] 同名の兄弟がある子と、override で足した参照の子は読み取り専用になる(判定は T17(b)。Editor で `[dup]` の子の読み取り専用と理由の表示を確認。足した参照の子は Editor では未操作)
+- [x] 子の値を変える・戻す、子のコンポーネントを足す・消す・戻す、子を足す・消す・戻すことができ、Undo で戻る(変換とコマンドは T17(b)。Editor では子の値の変更・子の追加・削除・復元、子へのコンポーネントの追加と取り外しを操作で確認。基準の子のコンポーネントの Restore は T17(b) だけ)
+- [x] 同名の兄弟がある子と、override で足した参照の子は読み取り専用になる(判定は T17(b)。Editor で `[dup]` の子と、足した参照の子とその子孫の読み取り専用と理由・メニューを確認)
 - [x] T17(b) が PASS
 
 ### E12c Prefab への適用
