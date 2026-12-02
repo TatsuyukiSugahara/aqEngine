@@ -28,11 +28,21 @@ namespace aq
 			std::unordered_map<uint32_t, std::vector<ecs::EntityHandle>> entitiesOfEditId;   // 先頭がそのノードの根（生成は前順）
 			std::unordered_map<uint64_t, uint32_t>                      editIdOfEntity;     // キーは EntityKey
 
+			/**
+			 * 参照ノードの部分木の各ノードの「参照ノードの editId + 子の名前の道筋」(ChildPathKey)と、その道筋のエンティティ。
+			 * 道筋はプレビューを作るときに控え、エンティティは生成の観測で埋める(引くときにデータをたどらない)。
+			 * 同名の兄弟は先頭(先に生成された方)だけを登録する(道筋が先頭の一致を指すのと同じ。エディタ E12b)
+			 */
+			std::unordered_map<const ecs::PrefabNodeData*, std::string> childPathOfNode;
+			std::unordered_map<std::string, ecs::EntityHandle>          entityOfChildPath;
+
 			void Clear()
 			{
 				nodeToEditId.clear();
 				entitiesOfEditId.clear();
 				editIdOfEntity.clear();
+				childPathOfNode.clear();
+				entityOfChildPath.clear();
 			}
 		};
 
@@ -350,12 +360,28 @@ namespace aq
 			}
 
 
-			/** 参照ノードを展開した部分木のすべてのノードを editId に結ぶ */
-			void MapPreviewSubtree(PreviewMapContext& context, const ecs::PrefabNodeData& data, const uint32_t editId)
+			/** 対応表の entityOfChildPath のキー(参照ノードの editId と、子の名前の道筋。名前に使われない区切り文字でつなぐ) */
+			std::string ChildPathKey(const uint32_t editId, const std::vector<std::string>& childPath)
+			{
+				std::string key = std::to_string(editId);
+				for (const std::string& name : childPath) {
+					key += '\x1f';
+					key += name;
+				}
+				return key;
+			}
+
+
+			/** 参照ノードを展開した部分木のすべてのノードを editId に結び、各ノードの子の道筋を控える */
+			void MapPreviewSubtree(PreviewMapContext& context, const ecs::PrefabNodeData& data, const uint32_t editId,
+			                       std::vector<std::string>& childPath)
 			{
 				context.table.nodeToEditId[&data] = editId;
+				context.table.childPathOfNode[&data] = ChildPathKey(editId, childPath);
 				for (const ecs::PrefabNodeData& child : data.children) {
-					MapPreviewSubtree(context, child, editId);
+					childPath.push_back(child.name);
+					MapPreviewSubtree(context, child, editId, childPath);
+					childPath.pop_back();
 				}
 			}
 
@@ -372,7 +398,8 @@ namespace aq
 					const ecs::PrefabNodeData& data = dataNodes[i];
 					if (!edit.prefabRef.empty()) {
 						// 参照ノードは 1 つが部分木に展開される（override で足した子も含む）。どれもこのノードとして扱う
-						MapPreviewSubtree(context, data, edit.editId);
+						std::vector<std::string> childPath;
+						MapPreviewSubtree(context, data, edit.editId, childPath);
 					} else {
 						context.table.nodeToEditId[&data] = edit.editId;
 						MapPreviewNodes(context, edit.children, data.children, "children");
@@ -899,6 +926,11 @@ namespace aq
 					const ecs::EntityHandle handle = entity.GetHandle();
 					table->entitiesOfEditId[found->second].push_back(handle);
 					table->editIdOfEntity[EntityKey(handle)] = found->second;
+					// 参照ノードの部分木なら、子の道筋からも引けるようにする(同名の兄弟は先に生成された方だけ)
+					const auto path = table->childPathOfNode.find(&node);
+					if (path != table->childPathOfNode.end()) {
+						table->entityOfChildPath.emplace(path->second, handle);
+					}
 				});
 			spawnObserverSet_ = true;
 		}
@@ -919,6 +951,14 @@ namespace aq
 			if (!previewTable_ || editId == 0) { return nullptr; }
 			const auto found = previewTable_->entitiesOfEditId.find(editId);
 			return (found != previewTable_->entitiesOfEditId.end()) ? &found->second : nullptr;
+		}
+
+
+		ecs::EntityHandle LevelEditModel::FindPreviewChildEntity(const uint32_t editId, const std::vector<std::string>& childPath) const
+		{
+			if (!previewTable_ || editId == 0) { return ecs::EntityHandle(); }
+			const auto found = previewTable_->entityOfChildPath.find(ChildPathKey(editId, childPath));
+			return (found != previewTable_->entityOfChildPath.end()) ? found->second : ecs::EntityHandle();
 		}
 
 

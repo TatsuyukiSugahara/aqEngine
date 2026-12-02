@@ -5045,6 +5045,29 @@ namespace
 				std::string("逆に引ける ") + (allReverse ? "true" : "false") + " / 無効なハンドルが 0 " + (unknownIsZero ? "true" : "false"));
 		}
 
+		// (3b) 参照ノードの子の道筋でエンティティを引ける(エディタ E12b の仮想の子のドラッグ中の反映)。
+		// RefFull は基準の ChildA への patch・足した ChildNew・消した ChildB を持つ
+		{
+			const uint32_t refId   = IdOf(model, VALUE_REF_FULL_NAME);
+			const std::vector<aq::ecs::EntityHandle>* entities = model.FindPreviewEntities(refId);
+			const aq::ecs::EntityHandle root     = (entities != nullptr && !entities->empty()) ? entities->front() : aq::ecs::EntityHandle();
+			const aq::ecs::EntityHandle rootByPath = model.FindPreviewChildEntity(refId, {});
+			const aq::ecs::EntityHandle childA   = model.FindPreviewChildEntity(refId, { "ChildA" });
+			const aq::ecs::EntityHandle childNew = model.FindPreviewChildEntity(refId, { "ChildNew" });
+			const bool rootOk     = root.IsValid() && rootByPath == root;
+			const bool childAOk   = childA.IsValid() && childA != root && ctx.GetParent(childA) == root && model.FindEditIdOfEntity(childA) == refId;
+			const bool childNewOk = childNew.IsValid() && childNew != childA && ctx.GetParent(childNew) == root;
+			const bool missingOk  = !model.FindPreviewChildEntity(refId, { "ChildB" }).IsValid()
+				&& !model.FindPreviewChildEntity(refId, { "NoSuchChild" }).IsValid()
+				&& !model.FindPreviewChildEntity(refId, { "ChildA", "NoSuchChild" }).IsValid()
+				&& !model.FindPreviewChildEntity(IdOf(model, "Inline"), {}).IsValid()
+				&& !model.FindPreviewChildEntity(0, {}).IsValid();
+			const bool passed = rootOk && childAOk && childNewOk && missingOk;
+			Report(results, name + " FindPreviewChildEntity", passed, passed ? std::string()
+				: std::string("空の道筋が根 ") + (rootOk ? "true" : "false") + " / ChildA が根の子 " + (childAOk ? "true" : "false")
+				  + " / ChildNew が根の子 " + (childNewOk ? "true" : "false") + " / 無い道筋・実体ノード・0 が無効 " + (missingOk ? "true" : "false"));
+		}
+
 		// (4) 2 段目の subLevel(Inner1 の中の Inner2)のノードは対象外。エンティティ自体は生成されている
 		{
 			uint32_t inner2Id = 0;
@@ -5070,6 +5093,7 @@ namespace
 			for (const aq::ecs::EntityHandle handle : releasedHandles) {
 				if (model.FindEditIdOfEntity(handle) != 0) empty = false;
 			}
+			if (model.FindPreviewChildEntity(IdOf(model, VALUE_REF_FULL_NAME), { "ChildA" }).IsValid()) empty = false;
 
 			// 同じ内容を同期の Load で生成しても、表に入らない
 			const std::string key = "<t16-b-after-release>";

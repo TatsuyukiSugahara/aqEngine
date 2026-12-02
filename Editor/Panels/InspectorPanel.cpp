@@ -7,6 +7,7 @@
 #include "../PrefabApply.h"
 #include "Core/AppHost.h"
 #include "ECS/ComponentRegistry.h"
+#include "ECS/EntityContext.h"
 #include "ECS/ImGuiEditEventVisitor.h"   // FieldEditEvent / FieldItemRect
 #include "ECS/SceneHierarchySystem.h"
 #include "Level/LevelEditModel.h"
@@ -130,7 +131,7 @@ namespace editor
 		}
 
 		// 開いている操作のフィールドが描かれなかったら、控えと写しを捨てる
-		DiscardUndrawnEdits();
+		DiscardUndrawnEdits(context);
 
 		// 右ボタンを離したら、ポップアップを開いたかどうかに関わらず控えは捨てる
 		if (ImGui::IsMouseReleased(ImGuiMouseButton_Right)) {
@@ -146,6 +147,10 @@ namespace editor
 
 		// 同じ参照ノードの別の仮想の子へ選択が移ったら、前の子の開いている操作はもう描かれない。写しを作り直す前に捨てる
 		if (!openEdits_.empty() && copiesNodeId_ == nodeId && copiesPath_ != childPath) {
+			// 確定していない操作でプレビューへ書いた値は、Begin の値へ戻してから捨てる
+			for (const OpenEdit& edit : openEdits_) {
+				RestoreLivePreview(context, edit);
+			}
 			openEdits_.clear();
 			copiesValid_ = false;
 		}
@@ -156,6 +161,10 @@ namespace editor
 				return edit.nodeId != nodeId;
 			});
 		if (hasOtherNodeEdit) {
+			// 確定していない操作でプレビューへ書いた値は、Begin の値へ戻してから捨てる
+			for (const OpenEdit& edit : openEdits_) {
+				if (edit.nodeId != nodeId) RestoreLivePreview(context, edit);
+			}
 			openEdits_.erase(std::remove_if(openEdits_.begin(), openEdits_.end(), [nodeId](const OpenEdit& edit)
 				{
 					return edit.nodeId != nodeId;
@@ -799,8 +808,15 @@ namespace editor
 			}
 
 			case aq::ecs::FieldEditPhase::Update:
-				// ドラッグ中の値はモデルへ送らない(確定したときだけコマンドにする)
+			{
+				// ドラッグ中の値はモデルへ送らない(確定したときだけコマンドにする)。見た目だけはプレビューのエンティティへ書いて、
+				// 操作中も画面に出す(Unity と同じ)。確定のコマンドがプレビューを作り直すので、ここで書いた値はそこで置き換わる
+				std::vector<OpenEdit>::iterator found = FindOpenEdit(nodeId, typeName, event.key);
+				if (found != openEdits_.end()) {
+					ApplyLivePreview(context, *found, event.value);
+				}
 				break;
+			}
 
 			case aq::ecs::FieldEditPhase::Commit:
 			{
@@ -811,6 +827,10 @@ namespace editor
 				// 編集イベントは操作中に一度でも値が変わったことしか見ないので Commit になる(変化の無い履歴を残さない)
 				const bool unchanged = (found != openEdits_.end())
 					&& aq::util::JsonSerializer::Stringify(found->before) == aq::util::JsonSerializer::Stringify(event.value);
+				if (unchanged) {
+					// 値は Begin と同じなので、プレビューへ書いた途中の値も Begin の値へ戻す
+					RestoreLivePreview(context, *found);
+				}
 				if (found != openEdits_.end()) {
 					openEdits_.erase(found);
 				}
@@ -840,6 +860,7 @@ namespace editor
 			{
 				std::vector<OpenEdit>::iterator found = FindOpenEdit(nodeId, typeName, event.key);
 				if (found != openEdits_.end()) {
+					RestoreLivePreview(context, *found);
 					openEdits_.erase(found);
 				}
 				break;
@@ -849,13 +870,16 @@ namespace editor
 	}
 
 
-	void InspectorPanel::DiscardUndrawnEdits()
+	void InspectorPanel::DiscardUndrawnEdits(const EditorContext& context)
 	{
 		const size_t before = openEdits_.size();
-		openEdits_.erase(std::remove_if(openEdits_.begin(), openEdits_.end(), [this](const OpenEdit& edit)
+		openEdits_.erase(std::remove_if(openEdits_.begin(), openEdits_.end(), [this, &context](const OpenEdit& edit)
 			{
-				if (edit.nodeId != drawnNodeId_) return true;
-				return std::find(drawnTypes_.begin(), drawnTypes_.end(), edit.typeName) == drawnTypes_.end();
+				const bool undrawn = (edit.nodeId != drawnNodeId_)
+					|| std::find(drawnTypes_.begin(), drawnTypes_.end(), edit.typeName) == drawnTypes_.end();
+				// 確定しないまま捨てる操作でプレビューへ書いた値は、Begin の値へ戻す
+				if (undrawn) RestoreLivePreview(context, edit);
+				return undrawn;
 			}), openEdits_.end());
 
 		// 操作中に写しは書き換わっているので、控えだけを捨てると確定していない値が残って表示され、
@@ -863,6 +887,56 @@ namespace editor
 		if (openEdits_.size() != before) {
 			copiesValid_ = false;
 		}
+	}
+
+
+	void InspectorPanel::ApplyLivePreview(const EditorContext& context, OpenEdit& edit, const aq::util::JsonValue& value) const
+	{
+		if (aq::AppHost::Get().GetRunMode() != aq::RunMode::Edit) return;
+		const aq::level::LevelEditModel* model = context.GetModel();
+		if (model == nullptr) return;
+
+		// 仮想の子は参照ノードの部分木の中の子の道筋で引く。それ以外は対応表の先頭がそのノードの根のエンティティ
+		// (参照ノードは展開した部分木の根)
+		aq::ecs::EntityHandle entity;
+		if (context.IsVirtualChildSelected()) {
+			entity = model->FindPreviewChildEntity(edit.nodeId, context.GetSelectedChildPath());
+		} else {
+			const std::vector<aq::ecs::EntityHandle>* entities = model->FindPreviewEntities(edit.nodeId);
+			if (entities == nullptr || entities->empty()) return;
+			entity = entities->front();
+		}
+		if (!entity.IsValid()) return;
+
+		const aq::ecs::ComponentMeta* meta = aq::ecs::ComponentRegistry::Get().Find(edit.typeName);
+		if (meta == nullptr || !meta->deserialize || !meta->has) return;
+		if (!aq::ecs::EntityContext::Get().IsValid(entity) || !meta->has(entity)) return;
+
+		// 値の書き換えは構造の変更ではないので、ECS の反復の外(UI の組み立て中)ならその場で書いてよい(ギズモと同じ)
+		aq::util::JsonValue patch = aq::util::JsonValue::MakeObject();
+		patch.Set(edit.key, value);
+		meta->deserialize(entity, patch);
+
+		edit.livePreviewed  = true;
+		edit.previewEntity  = entity;
+		edit.previewLevelId = model->GetPreviewLevelId();
+	}
+
+
+	void InspectorPanel::RestoreLivePreview(const EditorContext& context, const OpenEdit& edit) const
+	{
+		if (!edit.livePreviewed) return;
+		const aq::level::LevelEditModel* model = context.GetModel();
+		// プレビューが作り直されていれば、書いた先のエンティティはもう無い(新しいエンティティへ古い値を書かない)
+		if (model == nullptr || model->GetPreviewLevelId() != edit.previewLevelId) return;
+		if (!aq::ecs::EntityContext::Get().IsValid(edit.previewEntity)) return;
+
+		const aq::ecs::ComponentMeta* meta = aq::ecs::ComponentRegistry::Get().Find(edit.typeName);
+		if (meta == nullptr || !meta->deserialize || !meta->has || !meta->has(edit.previewEntity)) return;
+
+		aq::util::JsonValue patch = aq::util::JsonValue::MakeObject();
+		patch.Set(edit.key, edit.before);
+		meta->deserialize(edit.previewEntity, patch);
 	}
 
 
