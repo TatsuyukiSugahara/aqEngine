@@ -1,5 +1,7 @@
 #pragma once
 #include "ECS/AlignedStorage.h"
+#include "ECS/Entity.h"
+#include "Level/LevelId.h"
 #include "Util/SimpleJson.h"
 #include <cstdint>
 #include <functional>
@@ -63,6 +65,11 @@ namespace editor
 			std::string         typeName;
 			std::string         key;
 			aq::util::JsonValue before;   // Begin の値(変更前)
+
+			/** 操作中の値をプレビューのエンティティへ書いたか、書いた先と、そのときのプレビュー(取り消しで書き戻すため) */
+			bool                    livePreviewed = false;
+			aq::ecs::EntityHandle   previewEntity;
+			aq::level::LevelId      previewLevelId;
 		};
 
 
@@ -199,8 +206,18 @@ namespace editor
 		void HandleEditEvents(EditorContext& context, const uint32_t nodeId, const bool isReference, const std::string& typeName,
 		                      std::vector<aq::ecs::FieldEditEvent>& events);
 
-		/** 開いている操作のうち、このフレームに描かれなかったものを捨て、写しも作り直させる */
-		void DiscardUndrawnEdits();
+		/** 開いている操作のうち、このフレームに描かれなかったものを捨て、写しも作り直させる(プレビューへ書いた値は書き戻す) */
+		void DiscardUndrawnEdits(const EditorContext& context);
+
+		/**
+		 * 操作中の値をプレビューのエンティティへ書く(モデルとコマンドには触れない。見た目だけを先に変える)。
+		 * Edit のとき・プレビューに対応するエンティティがあり、そのコンポーネントを持つときだけ。
+		 * 仮想の子を選んでいるときは、参照ノードの部分木の中の子の道筋でエンティティを引く(LevelEditModel::FindPreviewChildEntity)
+		 */
+		void ApplyLivePreview(const EditorContext& context, OpenEdit& edit, const aq::util::JsonValue& value) const;
+
+		/** ApplyLivePreview で書いた値を Begin の値へ戻す(プレビューが作り直されていれば何もしない) */
+		void RestoreLivePreview(const EditorContext& context, const OpenEdit& edit) const;
 
 		/** 開いている操作の位置(無ければ openEdits_.end()) */
 		std::vector<OpenEdit>::iterator FindOpenEdit(const uint32_t nodeId, const std::string& typeName, const std::string& key);

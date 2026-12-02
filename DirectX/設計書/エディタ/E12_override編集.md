@@ -195,6 +195,8 @@ E12 を 3 段に分ける。**E12a: 根のコンポーネントの override**(�
 - 気づいたこと(E12 の前からある): 右クリックでドラッグを取り消すと、値は元のままなのに `command: Set Field` が積まれる。実体ノード(`SetFieldCommand`)でも同じなので、編集イベントの Visitor(E6)の挙動。README の既知の課題に記録した。
 - 追加の確認(2026-12-02、Editor_Debug・D3D12。Level と 2 つの Prefab を `Assets/Prefabs` に一時的に置いて確認し、後で消した): override で足した参照の子 `AddedRef`(別の Prefab を指す)とその子 `SubChild` がヒエラルキーに出る。`AddedRef` は読み取り専用で理由が出て、右クリックは `Delete` だけが有効(`Add Child` は無効)。`SubChild` も読み取り専用で、`Add Child` と `Delete` の両方が無効。`AddedRef` の `Delete` で子孫ごと消え(足した子なので「Removed children」には入らない)、選択が外れ、Ctrl+Z で戻る。基準の子 `Arm` の Add Component(Spawner)で `Spawner (added)` が付き、見出しの右クリックの `Remove Component` で外れる(足した型なので「Removed components」には入らない)。閉じると `[crash]` は無い。基準の子が持つコンポーネントの Remove と Restore は、確認用の Prefab の子に外せる型が無かったので Editor では行っていない(T17(b) で確認)。
 - 修正(2026-12-02): 上の「気づいたこと」の 2 件を直した。Apply のパスは `PrefabApply::CheckTarget` で `..` を畳み(同じファイルを指すときだけ)、モーダルとログが `Assets/Prefabs/E12Check.prefab.json` になった。ドラッグの取り消しは `InspectorPanel` で Commit の値が Begin の値と同じなら何も積まないようにし、取り消しでコマンドが 0 件、普通のドラッグは 1 件のままであることを Editor_Debug で確かめた。ReflectionTest は Debug 600/600、Release 185/185 で変わらない。
+- 分かったこと(2026-12-02、ユーザー確認の準備): override で足した子の `prefab` のパスは、Prefab のファイルではなく **Level のファイルの場所を基準に**解決される(`Assets/Levels/X.level.json` の参照ノードに足した子なら `../Prefabs/Y.prefab.json`)。`E12Sub.prefab.json` と書くと解決できず、プレビューの木に `(unnamed)` と出た。既存の解決規則([Prefab設計](../Prefab設計.md) の override)どおりの挙動で、E12 では変えない。
+- 対応(2026-12-02、ユーザー確認での指摘): インスペクターでドラッグしている間も値をプレビューへ反映するようにした(仮想の子を含む。[E7 の「ドラッグ中の値のプレビュー反映」](E7_ヒエラルキーとインスペクター.md))。
 - **未確認**: 操作感のユーザー確認。
 
 ## 評価チェックリスト

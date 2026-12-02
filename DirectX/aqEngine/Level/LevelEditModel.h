@@ -302,6 +302,12 @@ namespace aq
 			/** editId のノードから生成されたエンティティの列（先頭がそのノードの根）。無ければ nullptr */
 			const std::vector<ecs::EntityHandle>* FindPreviewEntities(uint32_t editId) const;
 
+			/**
+			 * 参照ノード editId の部分木のうち、子の名前の道筋 childPath(空なら参照ノードの根)のエンティティ(エディタ E12b の仮想の子)。
+			 * 道筋は解決後の子の名前の列で、同名の兄弟は先頭の一致を指す。参照ノードでない・道筋が無い・まだ生成されていなければ無効なハンドル
+			 */
+			ecs::EntityHandle FindPreviewChildEntity(uint32_t editId, const std::vector<std::string>& childPath) const;
+
 			/** entity を生成したノードの editId。対応表に無ければ 0 */
 			uint32_t FindEditIdOfEntity(ecs::EntityHandle entity) const;
 
