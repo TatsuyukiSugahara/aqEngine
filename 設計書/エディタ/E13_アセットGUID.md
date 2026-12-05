@@ -231,6 +231,30 @@ Mac / iOS / Android のビルドと実機での確認は、Mac 機で行う(マ�
 - **Editor のインスペクターの Animation は、前から読み取り専用の JSON 表示**なので、クリップの GUID がそのまま見える。解決したパスで見えるのは、エンジンのデバッグ UI の Animation の欄(`DrawInspectorImGui`)だけ。
 - 未確認(ユーザー確認): パスのフィールドの表示の見え方の操作感。
 
+## E13c の結果(2026-12-05、Windows 機)
+
+- 実装:
+  - エンジン: `PrefabRegistry::Invalidate`、`LevelRegistry::Invalidate`、`ResourceManager::InvalidatePath` / `IsLoadingPath`、`InstancedStaticMesh::InvalidatePath`。
+  - エディタ: `AssetFileOps`(ImGui に依らない操作と参照の走査)、Content Browser の右クリックのメニュー・ドラッグでの移動・確認のモーダル、`EditorContext::NotifyAssetFilesChanged` / `GetOpenFilePaths`。
+- 実装で決めたこと・設計から変えたこと:
+  - **PrefabRegistry の Invalidate は、キー → ID の対応だけを外し、データは残す**。`SpawnerComponent::resolved` が PrefabId を持ち続けるので、データを消すと Spawner が黙って止まるため。次の `Resolve` はファイルを読み直し、同じパスなら同じ ID で新しいデータに差し替わる。読み直すまでは、古い ID は古いデータを返す。
+  - **InstancedStaticMesh の Invalidate は、外したメッシュを 8 フレーム後に解放する**(既存の `retiredBuffers_` と同じリタイア方式)。名前のレジストリが唯一の強参照で、すぐに破棄すると GPU が描画中のバッファを解放するため。メインスレッドの UI の組み立て(ECS の Foreach の外)から呼ぶ。
+  - ResourceManager と Registry の照合は、パスそのものと `"<path>#…"` だけで、フォルダの前方一致はしない。フォルダの操作では、中のすべてのファイルについて呼ぶ。
+  - 試験のために `AssetFileOpsHooks::beforeMetaMove` を足した。設計の手順は事前の確認で同名を断るので、「移す先に同名の `.meta` を置く」方法では `.meta` の rename まで届かない。本体を移した後に、試験だけがここで移す先をふさぐ。エディタは使わない。
+  - 移動は、パスで参照しているかもしれないファイルがあるときだけ確認のモーダルを出し、無ければそのまま移す(5. の「削除だけはモーダル」と 6. の「移動の確認に並べる」の両立)。
+  - 木のフォルダの右クリックにも、Rename と Delete を出した(根は New Folder だけ)。
+  - フォルダと種類の無いファイルのドラッグには、新しい荷物 `AQ_BROWSER_ITEM` を使う(種類のあるファイルは既存の `AQ_ASSET`)。
+  - Level を開く・保存する要求が残っている間も、ファイル操作を断る(追加の条件)。
+  - 開いているファイルの判定は、`weakly_canonical` した絶対パスを小文字にして比べる(断る側に倒す)。拡張子は大文字小文字まで一致を求める。
+- 確認したこと:
+  - ReflectionTest は Debug 730/730、Release 311/311 で PASS(T18(c) は全構成で 45 件)。
+  - **Editor の自動操作**(Editor_Debug・D3D12):
+    - `Character.fbx` の Delete の確認に、GUID で参照している `Assets/Levels/Playground.level.json` が並んだ。「ごみ箱を通さず完全に消す」「完全な一覧ではない」も出た(Cancel した)。
+    - Rename で `CharacterRenamed.fbx` に変えると、本体と `.meta` が一緒に動き、`.meta` の GUID は同じまま、マニフェストの値だけが新しいパスになった。Level のファイルは変わらなかった。
+    - Playground を開き直すと、SkeletalMesh の Model Path は `Assets/Character/CharacterRenamed.fbx` で、モデルも読めた。
+    - 名前を `Character` に戻すと、`Game/Assets` は git の差分の無い状態に戻り、プレビューも作り直された。
+- 未確認(ユーザー確認): ファイル操作の操作感。
+
 ## 評価チェックリスト
 
 ### E13a GUID の仕組み
@@ -250,7 +274,7 @@ Mac / iOS / Android のビルドと実機での確認は、Mac 機で行う(マ�
 
 ### E13c ファイル操作
 
-- [ ] フォルダ作成・名前の変更・移動・削除が `.meta` と一緒に動き、マニフェストが更新される
-- [ ] 名前の変更・移動の後も、GUID で参照している Level / Prefab が壊れない
-- [ ] 削除の確認に、GUID で参照しているファイルと、パスで参照している対象外のファイルが並ぶ
-- [ ] T18(c) が PASS
+- [x] フォルダ作成・名前の変更・移動・削除が `.meta` と一緒に動き、マニフェストが更新される(4 つとも T18(c)。名前の変更は Editor でも確認)
+- [x] 名前の変更・移動の後も、GUID で参照している Level / Prefab が壊れない(T18(c) と、Editor で Playground の名前の変更)
+- [x] 削除の確認に、GUID で参照しているファイルと、パスで参照している対象外のファイルが並ぶ(GUID の参照は Editor で確認。パスの参照の走査は T18(c))
+- [x] T18(c) が PASS

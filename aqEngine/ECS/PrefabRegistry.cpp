@@ -105,6 +105,14 @@ namespace aq
 		}
 
 
+		void PrefabRegistry::Invalidate(std::string_view path)
+		{
+			// キーの対応だけを外す。idToKey_ / idToData_ は残すので、持たれている PrefabId は
+			// 古いデータを引き続き返し、次の Resolve で AssignKey が同じ id を返してデータが差し替わる。
+			keyToId_.erase(Normalize(res::ResolveAssetReference(path)));
+		}
+
+
 		void PrefabRegistry::Clear()
 		{
 			keyToId_.clear();

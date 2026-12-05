@@ -35,6 +35,13 @@ namespace aq
 			// エディタのプレビューが前回の in-memory 登録を外すのに使う（エディタ全体設計 7.8 節「5.」）。
 			void Unregister(std::string_view key);
 
+			// path（GUID なら解決後のパス）のキャッシュを外す。無ければ何もしない。
+			// Unregister との違い: Unregister は in-memory 登録の任意のキーをそのまま正規化して外す。
+			// Invalidate はファイルのパスとして Load と同じく GUID を解決してから外す。
+			// エディタのファイル操作の後に古いパスで呼ぶ（設計書/エディタ/E13_アセットGUID.md 5.）。
+			// 保持者の shared_ptr<const LevelData> の寿命は影響を受けない。
+			void Invalidate(std::string_view path);
+
 			// key が登録（キャッシュ）されているか。key は正規化してから引く（検査用）。
 			bool IsRegistered(std::string_view key) const;
 

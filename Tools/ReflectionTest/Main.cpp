@@ -31,6 +31,8 @@
 // Editor の AssetDatabase.cpp を直接コンパイルして使う。一時フォルダで行い、Engine は Create だけする(全構成)。
 // E13b で T18 (b)(remapAssetRefsPtr の全登録型、Editor の AssetMigration による Level / Prefab の参照の GUID への移行と逆変換での同値性、
 // 先頭のコメントと改行の保持、BOM 付きの扱い)を足した。AssetMigration.cpp を全構成で直接コンパイルする(PrefabAuthoring の確認だけ Debug)。
+// E13c で T18 (c)(Editor の AssetFileOps によるファイル操作と .meta、断る条件、.meta の失敗で元に戻す処理、参照の走査、
+// 実行時のキャッシュを消す処理)を足した。AssetFileOps.cpp を全構成で直接コンパイルする。
 #include "aq.h"
 #include "ECS/ComponentRegistry.h"
 #include "ECS/AlignedStorage.h"
@@ -44,7 +46,9 @@
 #include "AssetCatalog.h"                  // T15(Editor のソースを全構成で直接コンパイルする)
 #include "AssetDatabase.h"                 // T18 (a)(Editor のソースを全構成で直接コンパイルする)
 #include "AssetMigration.h"                // T18 (b)(Editor のソースを全構成で直接コンパイルする)
+#include "AssetFileOps.h"                  // T18 (c)(Editor のソースを全構成で直接コンパイルする)
 #include "ECS/AssetRefRemapVisitor.h"
+#include "ECS/PrefabRegistry.h"
 #include "ECS/PrefabSerializer.h"
 #include "Resource/AssetManifest.h"
 #include "Resource/ParticleLoader.h"
@@ -174,7 +178,9 @@ namespace
 			"      T18 (a) アセット GUID(IsAssetGuid、AssetManifest、GUID とパスの ResourceManager のキャッシュ、\n"
 			"      JoinPath の GUID、Editor の AssetDatabase)を一時フォルダで試す。\n"
 			"      T18 (b) remapAssetRefsPtr(全登録型)と、Editor の AssetMigration による参照の GUID への移行\n"
-			"      (逆変換での同値性・先頭のコメントと改行・BOM 付き)を一時フォルダで試す。\n");
+			"      (逆変換での同値性・先頭のコメントと改行・BOM 付き)を一時フォルダで試す。\n"
+			"      T18 (c) Editor の AssetFileOps(フォルダ作成・名前の変更・移動・削除と .meta、断る条件、元に戻す処理、\n"
+			"      参照の走査、Registry と ResourceManager のキャッシュを消す処理)を一時フォルダで試す。\n");
 	}
 
 
@@ -7762,8 +7768,369 @@ namespace
 #endif
 
 
+	/** T18 (c): path があるか(調べられなければ無い扱い) */
+	bool T18Exists(const std::filesystem::path& path)
+	{
+		std::error_code ec;
+		return std::filesystem::exists(path, ec);
+	}
+
+
+	/** T18 (c): 結果の種類が expected か(違えば種類と理由を詳細に出す) */
+	void ReportT18Status(TestResults& results, const std::string& testName, const editor::AssetFileOpResult& result,
+	                     const editor::AssetFileOpStatus expected, const bool extra)
+	{
+		ReportT18(results, testName, result.status == expected && extra,
+			"status " + std::to_string(static_cast<int>(result.status)) + " (期待 " + std::to_string(static_cast<int>(expected)) + ") " + result.message);
+	}
+
+
 	/**
-	 * T18 (a) アセット GUID の仕組み(E13a。全構成)と (b) エディタが GUID で書く・既存データの移行(E13b。PrefabAuthoring だけ Debug)
+	 * T18 (c) AssetFileOps(Editor の AssetFileOps.cpp を直接コンパイルする): 一時フォルダで、フォルダ作成・名前の変更・移動・削除が .meta と一緒に動く。
+	 * 同名(本体か .meta)・根の外・開いているファイルとそれを含むフォルダ・読み込み中(判定の関数を差し替える)を断る。
+	 * .meta の移動に失敗したら本体が元に戻り、戻せなければ Refresh をしない結果になる。名前の変更の後のマニフェストで GUID が新しいパスに解決される
+	 */
+	void RunAssetFileOpsTest(TestResults& results, const std::filesystem::path& tempRoot)
+	{
+		namespace fs = std::filesystem;
+		using editor::AssetFileOpStatus;
+		const std::string name = "T18 (c) AssetFileOps";
+
+		// 根のフォルダ名は Assets でなくてもよい(パスは「根 + '/' + 相対パス」)
+		const fs::path    root    = tempRoot / "OpsRoot";
+		const std::string rootStr = root.generic_string();
+		const bool wrote = WriteT18File(root / "a.txt", "a") && WriteT18File(root / "Sub" / "b.png", "b") && WriteT18File(root / "c.txt", "c")
+			&& WriteT18File(root / "e.txt", "e") && WriteT18File(root / "g.txt", "g") && WriteT18File(root / "busy.txt", "busy")
+			&& WriteT18File(root / "BusyDir" / "busy.txt", "busy") && WriteT18File(root / "Levels" / "Open.level.json", R"({ "name": "Open", "entities": [] })");
+		if (!wrote) { ReportT18(results, name, false, "試験用のファイルを書けない: " + rootStr); return; }
+
+		editor::AssetDatabase database(rootStr);
+		database.Refresh(false);
+		const std::string guidA = database.FindGuid("Assets/a.txt");
+
+		const editor::AssetFileOps     ops(rootStr);
+		std::vector<std::string>       invalidated;
+		editor::AssetFileOpsHooks      hooks;
+		hooks.invalidate = [&invalidated](const std::string& path)
+			{
+				invalidated.push_back(path);
+			};
+		const std::vector<std::string> noOpen;
+
+		// フォルダ作成: "New Folder"、次は "New Folder 1"。根の外には作らない
+		{
+			const editor::AssetFileOpResult first  = ops.CreateFolder(rootStr);
+			const editor::AssetFileOpResult second = ops.CreateFolder(rootStr);
+			ReportT18(results, name + " フォルダ作成", first.IsSucceeded() && second.IsSucceeded() && first.changed && first.refreshDatabase
+				&& first.newPath == rootStr + "/New Folder" && second.newPath == rootStr + "/New Folder 1"
+				&& fs::is_directory(root / "New Folder") && fs::is_directory(root / "New Folder 1"),
+				first.newPath + " / " + second.newPath + " " + first.message + second.message);
+			ReportT18Status(results, name + " フォルダ作成 根の外は断る", ops.CreateFolder(tempRoot.generic_string()), AssetFileOpStatus::OutsideRoot, true);
+		}
+
+		// 名前の変更: 本体と .meta が一緒に動き、GUID は変わらない。古いパスについてキャッシュを消す
+		{
+			invalidated.clear();
+			const editor::AssetFileOpResult renamed = ops.Rename(rootStr + "/a.txt", "a2.txt", noOpen, hooks);
+			ReportT18Status(results, name + " 名前の変更", renamed, AssetFileOpStatus::Succeeded,
+				renamed.newPath == rootStr + "/a2.txt" && renamed.changed && renamed.refreshDatabase
+				&& !T18Exists(root / "a.txt") && !T18Exists(root / "a.txt.meta") && T18Exists(root / "a2.txt")
+				&& ReadT18MetaGuid(root / "a2.txt.meta") == guidA && aq::res::IsAssetGuid(guidA)
+				&& invalidated.size() == 1 && invalidated[0] == rootStr + "/a.txt");
+
+			// Refresh の後のマニフェストで、GUID が新しいパスに解決される
+			const editor::AssetDatabaseRefreshResult refreshed = database.Refresh(false);
+			const bool loaded = aq::res::AssetManifest::LoadFromFile((root / editor::AssetDatabase::MANIFEST_NAME).string());
+			ReportT18(results, name + " 名前の変更の後も GUID が新しいパスに解決される", loaded && refreshed.createdMetas == 0
+				&& database.FindGuid("Assets/a2.txt") == guidA && aq::res::ResolveAssetReference(guidA) == "Assets/a2.txt",
+				aq::res::ResolveAssetReference(guidA));
+
+			// 拡張子の変更・使えない名前は断る
+			const bool unchanged = T18Exists(root / "a2.txt");
+			ReportT18Status(results, name + " 拡張子は変えられない", ops.Rename(rootStr + "/a2.txt", "a2.png", noOpen, hooks), AssetFileOpStatus::InvalidName, unchanged);
+			ReportT18Status(results, name + " 区切り文字の名前は断る", ops.Rename(rootStr + "/a2.txt", "x/y.txt", noOpen, hooks), AssetFileOpStatus::InvalidName, true);
+			ReportT18Status(results, name + " '.' で始まる名前は断る", ops.Rename(rootStr + "/a2.txt", ".a2.txt", noOpen, hooks), AssetFileOpStatus::InvalidName, true);
+			ReportT18Status(results, name + " .meta の名前は断る", ops.Rename(rootStr + "/a2.txt", "a2.txt.meta", noOpen, hooks), AssetFileOpStatus::InvalidName, true);
+
+			// 同じ名前(本体か .meta)があれば断る
+			WriteT18File(root / "d.txt.meta", std::string(R"({ "guid": ")") + T18_GUID_ORPHAN + R"(", "version": 1 })");
+			ReportT18Status(results, name + " 同名の本体は断る", ops.Rename(rootStr + "/a2.txt", "c.txt", noOpen, hooks), AssetFileOpStatus::AlreadyExists,
+				T18Exists(root / "a2.txt") && ReadT18Json(root / "c.txt.meta")["guid"].IsString());
+			ReportT18Status(results, name + " 同名の .meta は断る", ops.Rename(rootStr + "/a2.txt", "d.txt", noOpen, hooks), AssetFileOpStatus::AlreadyExists,
+				T18Exists(root / "a2.txt") && !T18Exists(root / "d.txt"));
+			std::error_code ec;
+			fs::remove(root / "d.txt.meta", ec);
+		}
+
+		// 移動: 本体と .meta をフォルダへ。根の外・'..' は断る
+		{
+			const editor::AssetFileOpResult moved = ops.Move(rootStr + "/a2.txt", rootStr + "/Sub", noOpen, hooks);
+			ReportT18Status(results, name + " 移動", moved, AssetFileOpStatus::Succeeded, moved.newPath == rootStr + "/Sub/a2.txt"
+				&& T18Exists(root / "Sub" / "a2.txt") && T18Exists(root / "Sub" / "a2.txt.meta") && !T18Exists(root / "a2.txt") && !T18Exists(root / "a2.txt.meta"));
+			ReportT18Status(results, name + " 根の外へは移さない", ops.Move(rootStr + "/c.txt", tempRoot.generic_string(), noOpen, hooks),
+				AssetFileOpStatus::OutsideRoot, T18Exists(root / "c.txt"));
+			ReportT18Status(results, name + " '..' で根の外へは移さない", ops.Move(rootStr + "/c.txt", rootStr + "/../Outside", noOpen, hooks),
+				AssetFileOpStatus::OutsideRoot, T18Exists(root / "c.txt"));
+			WriteT18File(root / "New Folder 1" / "a2.txt", "other");
+			ReportT18Status(results, name + " 移す先に同名があれば断る", ops.Move(rootStr + "/Sub/a2.txt", rootStr + "/New Folder 1", noOpen, hooks),
+				AssetFileOpStatus::AlreadyExists, T18Exists(root / "Sub" / "a2.txt") && T18Exists(root / "Sub" / "a2.txt.meta"));
+		}
+
+		// フォルダの名前の変更・移動(中身と .meta ごと)。中のすべてのファイルのキャッシュを消す。自分の中へは移さない
+		{
+			invalidated.clear();
+			const editor::AssetFileOpResult renamed = ops.Rename(rootStr + "/Sub", "Sub2", noOpen, hooks);
+			std::sort(invalidated.begin(), invalidated.end());
+			ReportT18Status(results, name + " フォルダの名前の変更", renamed, AssetFileOpStatus::Succeeded,
+				T18Exists(root / "Sub2" / "b.png") && T18Exists(root / "Sub2" / "b.png.meta") && T18Exists(root / "Sub2" / "a2.txt.meta") && !T18Exists(root / "Sub")
+				&& invalidated.size() == 2 && invalidated[0] == rootStr + "/Sub/a2.txt" && invalidated[1] == rootStr + "/Sub/b.png");
+
+			std::error_code ec;
+			fs::create_directories(root / "Sub2" / "Inner", ec);
+			ReportT18Status(results, name + " フォルダを自分の中へは移さない", ops.Move(rootStr + "/Sub2", rootStr + "/Sub2/Inner", noOpen, hooks),
+				AssetFileOpStatus::IntoItself, T18Exists(root / "Sub2"));
+
+			const editor::AssetFileOpResult moved = ops.Move(rootStr + "/Sub2", rootStr + "/New Folder", noOpen, hooks);
+			ReportT18Status(results, name + " フォルダの移動", moved, AssetFileOpStatus::Succeeded,
+				T18Exists(root / "New Folder" / "Sub2" / "b.png.meta") && T18Exists(root / "New Folder" / "Sub2" / "a2.txt") && !T18Exists(root / "Sub2"));
+		}
+
+		// 開いているファイルとそれを含むフォルダへの操作は断る(書き方が違っても同じファイルとみなす)
+		{
+			const std::string openPath = rootStr + "/Levels/Open.level.json";
+			const std::vector<std::string> open      = { openPath };
+			const std::vector<std::string> openOther = { rootStr + "/Levels/../Levels/Open.level.json" };
+			ReportT18Status(results, name + " 開いているファイルの名前の変更は断る", ops.Rename(openPath, "Renamed.level.json", open, hooks),
+				AssetFileOpStatus::OpenFile, T18Exists(root / "Levels" / "Open.level.json"));
+			ReportT18Status(results, name + " 開いているファイルを含むフォルダの名前の変更は断る", ops.Rename(rootStr + "/Levels", "Levels2", open, hooks),
+				AssetFileOpStatus::OpenFile, T18Exists(root / "Levels"));
+			ReportT18Status(results, name + " 開いているファイルを含むフォルダの移動は断る", ops.Move(rootStr + "/Levels", rootStr + "/New Folder", open, hooks),
+				AssetFileOpStatus::OpenFile, T18Exists(root / "Levels"));
+			ReportT18Status(results, name + " 開いているファイルを含むフォルダの削除は断る", ops.Delete(rootStr + "/Levels", open, hooks),
+				AssetFileOpStatus::OpenFile, T18Exists(root / "Levels" / "Open.level.json"));
+			ReportT18Status(results, name + " 書き方の違う開いているファイルの削除は断る", ops.Delete(openPath, openOther, hooks),
+				AssetFileOpStatus::OpenFile, T18Exists(root / "Levels" / "Open.level.json"));
+		}
+
+		// 読み込み中は断る(画面無しでは読み込み中のエントリを終わらせられないので、判定の関数を差し替える)
+		{
+			editor::AssetFileOpsHooks loadingHooks = hooks;
+			loadingHooks.isLoading = [](const std::string& path)
+				{
+					return path.size() >= 8 && path.compare(path.size() - 8, 8, "busy.txt") == 0;
+				};
+			ReportT18Status(results, name + " 読み込み中の名前の変更は断る", ops.Rename(rootStr + "/busy.txt", "busy2.txt", noOpen, loadingHooks),
+				AssetFileOpStatus::Loading, T18Exists(root / "busy.txt"));
+			ReportT18Status(results, name + " 読み込み中の移動は断る", ops.Move(rootStr + "/busy.txt", rootStr + "/New Folder", noOpen, loadingHooks),
+				AssetFileOpStatus::Loading, T18Exists(root / "busy.txt"));
+			ReportT18Status(results, name + " 読み込み中の削除は断る", ops.Delete(rootStr + "/busy.txt", noOpen, loadingHooks),
+				AssetFileOpStatus::Loading, T18Exists(root / "busy.txt"));
+			ReportT18Status(results, name + " 読み込み中のファイルを含むフォルダの削除は断る", ops.Delete(rootStr + "/BusyDir", noOpen, loadingHooks),
+				AssetFileOpStatus::Loading, T18Exists(root / "BusyDir" / "busy.txt"));
+		}
+
+		// .meta の移動に失敗したら本体を元に戻す(本体を移した後に、移す先の .meta の名前をふさいで失敗させる)
+		{
+			editor::AssetFileOpsHooks blockHooks = hooks;
+			blockHooks.beforeMetaMove = [&root]()
+				{
+					WriteT18File(root / "f.txt.meta" / "block", "x");
+				};
+			const editor::AssetFileOpResult restored = ops.Rename(rootStr + "/e.txt", "f.txt", noOpen, blockHooks);
+			ReportT18Status(results, name + " .meta の失敗で本体が元に戻る", restored, AssetFileOpStatus::Failed,
+				!restored.changed && !restored.refreshDatabase && T18Exists(root / "e.txt") && T18Exists(root / "e.txt.meta") && !T18Exists(root / "f.txt"));
+			std::error_code ec;
+			fs::remove_all(root / "f.txt.meta", ec);
+
+			// 戻すのにも失敗したら(元の場所もふさぐ)、Refresh をしない結果で両方のパスを返す
+			blockHooks.beforeMetaMove = [&root]()
+				{
+					WriteT18File(root / "h.txt.meta" / "block", "x");
+					WriteT18File(root / "g.txt" / "block", "x");
+				};
+			const editor::AssetFileOpResult stuck = ops.Rename(rootStr + "/g.txt", "h.txt", noOpen, blockHooks);
+			ReportT18Status(results, name + " 戻せなければ Refresh をしない", stuck, AssetFileOpStatus::RollbackFailed,
+				stuck.changed && !stuck.refreshDatabase && stuck.stuckBodyPath == rootStr + "/h.txt" && stuck.stuckMetaPath == rootStr + "/g.txt.meta"
+				&& fs::is_regular_file(root / "h.txt", ec) && T18Exists(root / "g.txt.meta"));
+			fs::remove_all(root / "h.txt.meta", ec);
+			fs::remove_all(root / "g.txt", ec);
+			fs::remove(root / "h.txt", ec);
+			fs::remove(root / "g.txt.meta", ec);
+		}
+
+		// 削除: 本体と .meta を消す。フォルダは中身ごと。消したファイルのキャッシュを消す。根・.meta・マニフェストは消さない
+		{
+			invalidated.clear();
+			const editor::AssetFileOpResult deleted = ops.Delete(rootStr + "/c.txt", noOpen, hooks);
+			ReportT18Status(results, name + " 削除", deleted, AssetFileOpStatus::Succeeded, deleted.changed && deleted.refreshDatabase && !deleted.metaLeft
+				&& !T18Exists(root / "c.txt") && !T18Exists(root / "c.txt.meta") && invalidated.size() == 1 && invalidated[0] == rootStr + "/c.txt");
+
+			// 開いているファイルが別の所にあっても、関係の無いフォルダは消せる
+			invalidated.clear();
+			const editor::AssetFileOpResult deletedFolder = ops.Delete(rootStr + "/New Folder", { rootStr + "/Levels/Open.level.json" }, hooks);
+			ReportT18Status(results, name + " フォルダの削除", deletedFolder, AssetFileOpStatus::Succeeded,
+				!T18Exists(root / "New Folder") && invalidated.size() == 2);
+
+			ReportT18Status(results, name + " 根は消さない", ops.Delete(rootStr, noOpen, hooks), AssetFileOpStatus::InvalidPath, T18Exists(root));
+			ReportT18Status(results, name + " .meta は消さない", ops.Delete(rootStr + "/e.txt.meta", noOpen, hooks), AssetFileOpStatus::InvalidPath,
+				T18Exists(root / "e.txt.meta"));
+			ReportT18Status(results, name + " マニフェストは消さない", ops.Delete(rootStr + "/" + editor::AssetDatabase::MANIFEST_NAME, noOpen, hooks),
+				AssetFileOpStatus::InvalidPath, T18Exists(root / editor::AssetDatabase::MANIFEST_NAME));
+		}
+	}
+
+
+	/**
+	 * T18 (c) AssetFileOps の参照の走査: GUID で参照しているファイル(.level.json / .prefab.json で GUID の文字列を含む)と、
+	 * パスで参照しているかもしれないファイル(.json / .particle で "Assets/…" のパスかファイル名を含む。マニフェストは見ない)。
+	 * フォルダは中のすべてのファイルについて集める。CollectFiles・ToAssetPath・GetFixedExtension も確かめる
+	 */
+	void RunAssetReferenceScanTest(TestResults& results, const std::filesystem::path& tempRoot)
+	{
+		namespace fs = std::filesystem;
+		const std::string name = "T18 (c) AssetFileOps 参照の走査";
+
+		const fs::path    root    = tempRoot / "ScanRoot";
+		const std::string rootStr = root.generic_string();
+		if (!WriteT18File(root / "Models" / "Hero.fbx", "fbx") || !WriteT18File(root / "Models" / "Hero.png", "png")) {
+			ReportT18(results, name, false, "試験用のファイルを書けない: " + rootStr);
+			return;
+		}
+		editor::AssetDatabase database(rootStr);
+		database.Refresh(false);
+		const std::string guidFbx = database.FindGuid("Assets/Models/Hero.fbx");
+		const std::string guidPng = database.FindGuid("Assets/Models/Hero.png");
+
+		// 参照するファイル。Level と Prefab は GUID だけを持つ。GUID を含んでも .level.json / .prefab.json でなければ GUID の参照に数えない
+		const bool wrote =
+			WriteT18File(root / "Levels" / "ByGuid.level.json", R"({ "name": "L", "entities": [ { "name": "E", "components": { "StaticMesh": { "model": ")" + guidFbx + R"(" } } } ] })")
+			&& WriteT18File(root / "Prefabs" / "ByGuid.prefab.json", R"({ "name": "P", "components": { "StaticMesh": { "texture": ")" + guidPng + R"(" } } })")
+			&& WriteT18File(root / "UI" / "Screen.json", R"({ "image": { "texture": "Assets/Models/Hero.png" } })")
+			&& WriteT18File(root / "Fx" / "Spark.particle", R"({ "renderer": { "mesh": "Hero.fbx" } })")
+			&& WriteT18File(root / "Other" / "GuidInJson.json", R"({ "id": ")" + guidFbx + R"(" })")
+			&& WriteT18File(root / "Other" / "Unrelated.json", R"({ "x": 1 })");
+		if (!wrote) { ReportT18(results, name, false, "試験用のファイルを書けない: " + rootStr); return; }
+		// 参照するファイルにも .meta を作り、マニフェスト(すべての GUID とパスを持つ)を書き直す
+		database.Refresh(false);
+
+		const editor::AssetFileOps ops(rootStr);
+		const editor::AssetReferenceScan fileScan = ops.ScanReferences(rootStr + "/Models/Hero.fbx", database);
+		ReportT18(results, name + " ファイル", fileScan.guidReferencers == std::vector<std::string>{ rootStr + "/Levels/ByGuid.level.json" }
+			&& fileScan.pathReferencers == std::vector<std::string>{ rootStr + "/Fx/Spark.particle" },
+			"GUID " + std::to_string(fileScan.guidReferencers.size()) + " / パス " + std::to_string(fileScan.pathReferencers.size()));
+
+		const editor::AssetReferenceScan folderScan = ops.ScanReferences(rootStr + "/Models", database);
+		ReportT18(results, name + " フォルダは中のすべて", folderScan.guidReferencers == std::vector<std::string>{ rootStr + "/Levels/ByGuid.level.json", rootStr + "/Prefabs/ByGuid.prefab.json" }
+			&& folderScan.pathReferencers == std::vector<std::string>{ rootStr + "/Fx/Spark.particle", rootStr + "/UI/Screen.json" },
+			"GUID " + std::to_string(folderScan.guidReferencers.size()) + " / パス " + std::to_string(folderScan.pathReferencers.size()));
+
+		ReportT18(results, name + " CollectFiles", ops.CollectFiles(rootStr + "/Models") == std::vector<std::string>{ rootStr + "/Models/Hero.fbx", rootStr + "/Models/Hero.png" }
+			&& ops.CollectFiles(rootStr + "/Models/Hero.fbx") == std::vector<std::string>{ rootStr + "/Models/Hero.fbx" } && ops.CollectFiles(tempRoot.generic_string()).empty(),
+			std::to_string(ops.CollectFiles(rootStr + "/Models").size()));
+		ReportT18(results, name + " ToAssetPath", ops.ToAssetPath(rootStr + "/Models/Hero.fbx") == "Assets/Models/Hero.fbx" && ops.ToAssetPath(rootStr) == "Assets"
+			&& ops.ToAssetPath(tempRoot.generic_string()).empty(), ops.ToAssetPath(rootStr + "/Models/Hero.fbx"));
+		ReportT18(results, name + " GetFixedExtension", editor::AssetFileOps::GetFixedExtension("X.prefab.json") == ".prefab.json"
+			&& editor::AssetFileOps::GetFixedExtension("X.Level.JSON") == ".Level.JSON" && editor::AssetFileOps::GetFixedExtension("a.txt") == ".txt"
+			&& editor::AssetFileOps::GetFixedExtension("noext").empty() && editor::AssetFileOps::GetFixedExtension(".hidden").empty(),
+			editor::AssetFileOps::GetFixedExtension("X.prefab.json"));
+	}
+
+
+	/**
+	 * T18 (c) 実行時のキャッシュを消す処理(AssetFileOps::MakeEngineHooks): 名前を変えた古いパスに別の内容のファイルを作っても、
+	 * PrefabRegistry・LevelRegistry・ResourceManager(パスと "#…" のサブアセット)が古いデータを返さない。
+	 * ResourceManager の読み込み中は IsLoadingPath が真で、操作を断る。T18 (a) の ResourceManager の試験と同じく ParticleSystemData を使う
+	 */
+	void RunAssetFileOpsCacheTest(TestResults& results, const std::filesystem::path& tempRoot)
+	{
+		namespace fs = std::filesystem;
+		using editor::AssetFileOpStatus;
+		const std::string name = "T18 (c) AssetFileOps キャッシュ";
+
+		const fs::path    root      = tempRoot / "CacheRoot";
+		const std::string rootStr   = root.generic_string();
+		const std::string prefabOld = rootStr + "/Prefabs/P.prefab.json";
+		const std::string levelOld  = rootStr + "/Levels/L.level.json";
+		const std::string particle  = rootStr + "/Particles/Spark.particle";
+		if (!WriteT18File(prefabOld, R"({ "name": "Old", "components": {} })") || !WriteT18File(levelOld, R"({ "name": "Old", "entities": [] })")
+			|| !WriteT18File(particle, R"({ "version": 1, "name": "T18c", "emitters": [ {} ] })")) {
+			ReportT18(results, name, false, "試験用のファイルを書けない: " + rootStr);
+			return;
+		}
+
+		const editor::AssetFileOps     ops(rootStr);
+		const std::vector<std::string> noOpen;
+
+		using aq::res::ResourceManager;
+		aq::util::ThreadPool::Initialize(2);
+		ResourceManager::Initialize();
+		ResourceManager::RegisterBank<aq::res::ParticleSystemData, aq::res::TResourceBank<aq::res::ParticleSystemData>>();
+		ResourceManager::Reflection<aq::res::ParticleSystemData, aq::res::ParticleLoader>();
+		{
+			const editor::AssetFileOpsHooks engineHooks = editor::AssetFileOps::MakeEngineHooks();
+			ResourceManager&               manager     = ResourceManager::Get();
+			aq::ecs::PrefabRegistry&       prefabs     = aq::ecs::PrefabRegistry::Get();
+			aq::level::LevelRegistry&      levels      = aq::level::LevelRegistry::Get();
+
+			// 古いパスで読ませる
+			const std::shared_ptr<const aq::ecs::PrefabData> oldPrefab = prefabs.Find(prefabs.Resolve(prefabOld));
+			const std::shared_ptr<const aq::level::LevelData> oldLevel = levels.Load(levelOld);
+			ReportT18(results, name + " 準備", oldPrefab && oldPrefab->root.name == "Old" && oldLevel && oldLevel->name == "Old", "読めない");
+
+			// ResourceManager はパスと "<path>#Sub"(サブアセットのキー)。読み込み中は本物の IsLoadingPath が真で、操作を断る
+			const std::shared_ptr<aq::res::ParticleSystemData> byPath = manager.Load<aq::res::ParticleSystemData>(particle.c_str());
+			const std::shared_ptr<aq::res::ParticleSystemData> bySub  = manager.Load<aq::res::ParticleSystemData>((particle + "#Sub").c_str());
+			const bool loadingBefore = manager.IsLoadingPath(particle);
+			ReportT18Status(results, name + " 読み込み中(IsLoadingPath)は断る", ops.Rename(particle, "Spark2.particle", noOpen, engineHooks),
+				AssetFileOpStatus::Loading, loadingBefore && T18Exists(particle));
+
+			// 画面無しでは読み込みを終わらせられない(Finish に GraphicsDevice が要る)ので、状態だけを完了にしてキャッシュを消す処理を試す
+			if (byPath) byPath->SetState(aq::res::ResourceBase::ResourceState::Completed);
+			if (bySub)  bySub->SetState(aq::res::ResourceBase::ResourceState::Completed);
+			ReportT18(results, name + " 完了したら IsLoadingPath は偽", byPath && bySub && !manager.IsLoadingPath(particle), "読み込み中のまま");
+
+			// 名前を変え、古いパスに別の内容のファイルを作る
+			const editor::AssetFileOpResult prefabRenamed   = ops.Rename(prefabOld, "Q.prefab.json", noOpen, engineHooks);
+			const editor::AssetFileOpResult levelRenamed    = ops.Rename(levelOld, "M.level.json", noOpen, engineHooks);
+			const editor::AssetFileOpResult particleRenamed = ops.Rename(particle, "Spark2.particle", noOpen, engineHooks);
+			const bool rewrote = WriteT18File(prefabOld, R"({ "name": "New", "components": {} })") && WriteT18File(levelOld, R"({ "name": "New", "entities": [] })")
+				&& WriteT18File(particle, R"({ "version": 1, "name": "T18cNew", "emitters": [ {} ] })");
+			ReportT18(results, name + " 名前の変更", prefabRenamed.IsSucceeded() && levelRenamed.IsSucceeded() && particleRenamed.IsSucceeded() && rewrote,
+				prefabRenamed.message + " / " + levelRenamed.message + " / " + particleRenamed.message);
+
+			// Prefab: Invalidate の後の Resolve は読み直す(古いパスは新しい内容、新しいパスは元の内容)
+			const std::shared_ptr<const aq::ecs::PrefabData> newPrefab   = prefabs.Find(prefabs.Resolve(prefabOld));
+			const std::shared_ptr<const aq::ecs::PrefabData> movedPrefab = prefabs.Find(prefabs.Resolve(rootStr + "/Prefabs/Q.prefab.json"));
+			ReportT18(results, name + " PrefabRegistry", newPrefab && newPrefab->root.name == "New" && movedPrefab && movedPrefab->root.name == "Old",
+				newPrefab ? newPrefab->root.name : std::string("null"));
+
+			const std::shared_ptr<const aq::level::LevelData> newLevel   = levels.Load(levelOld);
+			const std::shared_ptr<const aq::level::LevelData> movedLevel = levels.Load(rootStr + "/Levels/M.level.json");
+			ReportT18(results, name + " LevelRegistry", newLevel && newLevel->name == "New" && movedLevel && movedLevel->name == "Old",
+				newLevel ? newLevel->name : std::string("null"));
+
+			// ResourceManager: パスとサブアセットの古いエントリが消え、同じパスの Load は別の実体になる
+			const std::shared_ptr<aq::res::ParticleSystemData> reloaded    = manager.Load<aq::res::ParticleSystemData>(particle.c_str());
+			const std::shared_ptr<aq::res::ParticleSystemData> reloadedSub = manager.Load<aq::res::ParticleSystemData>((particle + "#Sub").c_str());
+			ReportT18(results, name + " ResourceManager(#… のサブアセットを含む)", reloaded && reloaded != byPath && reloadedSub && reloadedSub != bySub,
+				reloaded == byPath ? "パスが古い実体" : "サブアセットが古い実体");
+
+			// 試験で入れたエントリを外しておく
+			prefabs.Invalidate(prefabOld);
+			prefabs.Invalidate(rootStr + "/Prefabs/Q.prefab.json");
+			levels.Invalidate(levelOld);
+			levels.Invalidate(rootStr + "/Levels/M.level.json");
+
+			// 読み込みの完了(Finish)は ResourceManager の破棄が待って行う
+			ResourceManager::Finalize();
+		}
+		aq::util::ThreadPool::Finalize();
+	}
+
+
+	/**
+	 * T18 (a) アセット GUID の仕組み(E13a。全構成)と (b) エディタが GUID で書く・既存データの移行(E13b。PrefabAuthoring だけ Debug)、
+	 * (c) コンテンツブラウザのファイル操作(E13c。全構成)
 	 *
 	 * 一時フォルダ(ReflectionTest_T18。終わりに消す)に試験用のマニフェストとファイルを書いて試す。
 	 * 表に無い GUID の解決はコンテンツ基点を引く(Engine::Get() を使う)ので、T8 と同じく Engine を Create だけする。
@@ -7797,6 +8164,11 @@ namespace
 #ifdef AQ_DEBUG_IMGUI
 		RunAssetGuidAuthoringTest(results);
 #endif
+
+		// (c)(E13c)
+		RunAssetFileOpsTest(results, tempRoot);
+		RunAssetReferenceScanTest(results, tempRoot);
+		RunAssetFileOpsCacheTest(results, tempRoot);
 
 		aq::res::AssetManifest::Reload();
 		fs::remove_all(tempRoot, ec);

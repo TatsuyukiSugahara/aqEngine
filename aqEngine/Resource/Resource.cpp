@@ -1804,6 +1804,41 @@ namespace aq
 		}
 
 
+		size_t ResourceManager::InvalidatePath(const std::string& path)
+		{
+			// Load と同じ正規化でキーを作る(GUID なら解決後のパス)
+			const std::string key = NormalizeResourcePath(path.c_str());
+			if (key.empty()) {
+				return 0;
+			}
+
+			// bankMap_ は初期化時にだけ書き換わる(RegisterBank)。各バンクの中身はバンクの mutex で守られる
+			size_t removed = 0;
+			for (auto& bank : bankMap_) {
+				if (bank.second != nullptr) {
+					removed += bank.second->EvictPath(key);
+				}
+			}
+			return removed;
+		}
+
+
+		bool ResourceManager::IsLoadingPath(const std::string& path) const
+		{
+			const std::string key = NormalizeResourcePath(path.c_str());
+			if (key.empty()) {
+				return false;
+			}
+
+			for (const auto& bank : bankMap_) {
+				if (bank.second != nullptr && bank.second->HasLoadingPath(key)) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+
 		void ResourceManager::ClearFinishedLoaders()
 		{
 			std::vector<ResourceLoaderBase*> finishedLoaders;

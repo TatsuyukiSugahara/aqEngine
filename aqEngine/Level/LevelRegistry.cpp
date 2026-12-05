@@ -54,6 +54,13 @@ namespace aq
 		}
 
 
+		void LevelRegistry::Invalidate(std::string_view path)
+		{
+			// キーは Load と同じく解決後のパス
+			cache_.erase(Normalize(res::ResolveAssetReference(path)));
+		}
+
+
 		bool LevelRegistry::IsRegistered(std::string_view key) const
 		{
 			return cache_.find(Normalize(key)) != cache_.end();
