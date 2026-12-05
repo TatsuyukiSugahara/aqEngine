@@ -1,18 +1,50 @@
 // 起動 Level。インスタンシングのデモは InstancedPointListComponent 側(コード生成)で行うため、
 // ここでは FBX_Character のみ配置する。
 {
-  "name": "Playground",
   "entities": [
-    { "name": "FBX_Character", "components": {
-      "Transform": { "position": [0, 13, 6], "scale": [10, 10, 10] },
-      "SkeletalMesh": { "model": "Assets/Character/Character.fbx", "texture": "", "modelRotation": [90, 180, 0] },
-      "Animation": { "playSpeed": 1.0, "clips": [
-        { "name": "Idle", "path": "Assets/Character/Character.fbx#Idle" },
-        { "name": "Happy", "path": "Assets/Character/Character.fbx#Happy" },
-        { "name": "ThrowFish", "path": "Assets/Character/Character.fbx#ThrowFish" }
-      ], "current": "Happy" } } },
-    { "name": "FX_Test", "components": {
-      "Transform": { "position": [0, 14, 6] },
-      "ParticleEmitter": { "particle": "Assets/Particle/FX_Explosion.particle" } } }
-  ]
+    {
+      "components": {
+        "Animation": {
+          "clips": [
+            {
+              "name": "Idle",
+              "path": "0ab85b63171b0b9e23cf4f54c8164bb1#Idle"
+            },
+            {
+              "name": "Happy",
+              "path": "0ab85b63171b0b9e23cf4f54c8164bb1#Happy"
+            },
+            {
+              "name": "ThrowFish",
+              "path": "0ab85b63171b0b9e23cf4f54c8164bb1#ThrowFish"
+            }
+          ],
+          "current": "Happy",
+          "playSpeed": 1
+        },
+        "SkeletalMesh": {
+          "model": "0ab85b63171b0b9e23cf4f54c8164bb1",
+          "modelRotation": [90, 180, 0],
+          "texture": ""
+        },
+        "Transform": {
+          "position": [0, 13, 6],
+          "scale": [10, 10, 10]
+        }
+      },
+      "name": "FBX_Character"
+    },
+    {
+      "components": {
+        "ParticleEmitter": {
+          "particle": "a4be2597e87b6fb1783fc6a58486ca34"
+        },
+        "Transform": {
+          "position": [0, 14, 6]
+        }
+      },
+      "name": "FX_Test"
+    }
+  ],
+  "name": "Playground"
 }
