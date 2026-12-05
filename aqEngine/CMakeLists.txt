@@ -191,7 +191,7 @@ target_precompile_headers(aqEngine PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/aq.h")
 # ----------------------------------------------------------------------------
 target_include_directories(aqEngine PUBLIC
 	"${CMAKE_CURRENT_SOURCE_DIR}"
-	"${CMAKE_SOURCE_DIR}"
+	"${AQ_ENGINE_DIR}"
 )
 
 

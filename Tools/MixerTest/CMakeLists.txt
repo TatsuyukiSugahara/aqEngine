@@ -14,8 +14,8 @@ add_executable(MixerTest "${CMAKE_CURRENT_SOURCE_DIR}/Main.cpp")
 target_link_libraries(MixerTest PRIVATE aqEngine)
 
 target_include_directories(MixerTest PRIVATE
-	"${CMAKE_SOURCE_DIR}/aqEngine"
-	"${CMAKE_SOURCE_DIR}")
+	"${AQ_ENGINE_DIR}/aqEngine"
+	"${AQ_ENGINE_DIR}")
 
 # AQ_PLATFORM_* は aqEngine が PUBLIC で伝播させるので再指定は不要。
 aq_apply_common_compile_options(MixerTest)

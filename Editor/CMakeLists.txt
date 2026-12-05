@@ -36,11 +36,11 @@ target_link_libraries(Editor PRIVATE GameLogic)
 
 # 作業ディレクトリは Game/(FindProjectRoot が CWD から上へ Game/Assets を探すため。Game と同じ)。
 set_target_properties(Editor PROPERTIES
-	VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/Game"
+	VS_DEBUGGER_WORKING_DIRECTORY "${AQ_GAME_DIR}"
 )
 if(CMAKE_GENERATOR STREQUAL "Xcode")
 	set_target_properties(Editor PROPERTIES
 		XCODE_GENERATE_SCHEME         ON
-		XCODE_SCHEME_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/Game"
+		XCODE_SCHEME_WORKING_DIRECTORY "${AQ_GAME_DIR}"
 	)
 endif()

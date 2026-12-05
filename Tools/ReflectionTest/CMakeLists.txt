@@ -25,59 +25,59 @@ add_executable(ReflectionTest "${CMAKE_CURRENT_SOURCE_DIR}/Main.cpp")
 # T13 Undo / Redo は Editor のコマンドと履歴をそのままコンパイルして使う。
 # LevelEditModel が AQ_DEBUG_IMGUI(Debug)だけにあるので、Debug のときだけソースに足す。
 target_sources(ReflectionTest PRIVATE
-	"$<$<CONFIG:Debug>:${CMAKE_SOURCE_DIR}/Editor/Commands/NodeCommands.cpp>"
-	"$<$<CONFIG:Debug>:${CMAKE_SOURCE_DIR}/Editor/Commands/ComponentCommands.cpp>"
-	"$<$<CONFIG:Debug>:${CMAKE_SOURCE_DIR}/Editor/CommandHistory.cpp>")
+	"$<$<CONFIG:Debug>:${AQ_ENGINE_DIR}/Editor/Commands/NodeCommands.cpp>"
+	"$<$<CONFIG:Debug>:${AQ_ENGINE_DIR}/Editor/Commands/ComponentCommands.cpp>"
+	"$<$<CONFIG:Debug>:${AQ_ENGINE_DIR}/Editor/CommandHistory.cpp>")
 
 # T14 ログの通知は Editor の ConsoleLog をそのままコンパイルして使う。ImGui にも LevelEditModel にも依らないので全構成で足す。
 target_sources(ReflectionTest PRIVATE
-	"${CMAKE_SOURCE_DIR}/Editor/ConsoleLog.cpp")
+	"${AQ_ENGINE_DIR}/Editor/ConsoleLog.cpp")
 
 # T15 (a) アセットの一覧は Editor の AssetCatalog をそのままコンパイルして使う。ImGui に依らないので全構成で足す。
 target_sources(ReflectionTest PRIVATE
-	"${CMAKE_SOURCE_DIR}/Editor/AssetCatalog.cpp")
+	"${AQ_ENGINE_DIR}/Editor/AssetCatalog.cpp")
 
 # T15 (b) Prefab の作成は Editor の PrefabAuthoring をそのままコンパイルして使う。LevelEditModel が Debug だけなので Debug のときだけ足す
 # (T13 で足した NodeCommands.cpp の ReplaceWithReferenceCommand / CreateReferenceNodeCommand も使う)。
 target_sources(ReflectionTest PRIVATE
-	"$<$<CONFIG:Debug>:${CMAKE_SOURCE_DIR}/Editor/PrefabAuthoring.cpp>")
+	"$<$<CONFIG:Debug>:${AQ_ENGINE_DIR}/Editor/PrefabAuthoring.cpp>")
 
 # T16 (c) ギズモは Editor の CompositeCommand をそのままコンパイルして使う(GizmoMath はヘッダだけ)。LevelEditModel が Debug だけなので Debug のときだけ足す。
 target_sources(ReflectionTest PRIVATE
-	"$<$<CONFIG:Debug>:${CMAKE_SOURCE_DIR}/Editor/Commands/CompositeCommand.cpp>")
+	"$<$<CONFIG:Debug>:${AQ_ENGINE_DIR}/Editor/Commands/CompositeCommand.cpp>")
 
 # T17 (a) override の編集は Editor の OverrideEdit と OverrideCommands をそのままコンパイルして使う。
 # OverrideEdit は ImGui にもモデルにも依らないが、OverrideCommands が LevelEditModel(Debug だけ)を使うので、どちらも Debug のときだけ足す。
 target_sources(ReflectionTest PRIVATE
-	"$<$<CONFIG:Debug>:${CMAKE_SOURCE_DIR}/Editor/OverrideEdit.cpp>"
-	"$<$<CONFIG:Debug>:${CMAKE_SOURCE_DIR}/Editor/Commands/OverrideCommands.cpp>")
+	"$<$<CONFIG:Debug>:${AQ_ENGINE_DIR}/Editor/OverrideEdit.cpp>"
+	"$<$<CONFIG:Debug>:${AQ_ENGINE_DIR}/Editor/Commands/OverrideCommands.cpp>")
 
 # T17 (c) Prefab への適用は Editor の PrefabApply をそのままコンパイルして使う。LevelEditModel(Debug だけ)を使うので Debug のときだけ足す
 # (T15 (b) で足した PrefabAuthoring.cpp の IsAbsoluteReference も使う)。
 target_sources(ReflectionTest PRIVATE
-	"$<$<CONFIG:Debug>:${CMAKE_SOURCE_DIR}/Editor/PrefabApply.cpp>")
+	"$<$<CONFIG:Debug>:${AQ_ENGINE_DIR}/Editor/PrefabApply.cpp>")
 
 # T18 (a) アセット GUID は Editor の AssetDatabase をそのままコンパイルして使う。ImGui にも LevelEditModel にも依らないので全構成で足す。
 target_sources(ReflectionTest PRIVATE
-	"${CMAKE_SOURCE_DIR}/Editor/AssetDatabase.cpp")
+	"${AQ_ENGINE_DIR}/Editor/AssetDatabase.cpp")
 
 # T18 (b) 参照の GUID への移行は Editor の AssetMigration をそのままコンパイルして使う。
 # ComponentRegistry の remapAssetRefsPtr(常時有効)と JSON だけを使い、ImGui にも LevelEditModel にも依らないので全構成で足す。
 target_sources(ReflectionTest PRIVATE
-	"${CMAKE_SOURCE_DIR}/Editor/AssetMigration.cpp")
+	"${AQ_ENGINE_DIR}/Editor/AssetMigration.cpp")
 
 # T18 (c) ファイル操作は Editor の AssetFileOps をそのままコンパイルして使う。
 # std::filesystem と、Registry・ResourceManager・InstancedStaticMesh のキャッシュを消す口だけを使い、ImGui にも LevelEditModel にも依らないので全構成で足す。
 target_sources(ReflectionTest PRIVATE
-	"${CMAKE_SOURCE_DIR}/Editor/AssetFileOps.cpp")
+	"${AQ_ENGINE_DIR}/Editor/AssetFileOps.cpp")
 
 # ComponentRegistry とコンポーネントの実体はすべて aqEngine にあるので、aqEngine ごとリンクする。
 target_link_libraries(ReflectionTest PRIVATE aqEngine)
 
 target_include_directories(ReflectionTest PRIVATE
-	"${CMAKE_SOURCE_DIR}/aqEngine"
-	"${CMAKE_SOURCE_DIR}"
-	"${CMAKE_SOURCE_DIR}/Editor")
+	"${AQ_ENGINE_DIR}/aqEngine"
+	"${AQ_ENGINE_DIR}"
+	"${AQ_ENGINE_DIR}/Editor")
 
 # T6 / T7 の試験用データ(TestData/)の場所。実行時のカレントディレクトリに依らず読めるように、ソースの位置を埋め込む。
 target_compile_definitions(ReflectionTest PRIVATE
