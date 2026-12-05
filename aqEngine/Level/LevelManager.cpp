@@ -117,7 +117,8 @@ namespace aq
 
 		LevelId LevelManager::Load(std::string_view pathOrId, LevelId parent)
 		{
-			const std::string key = LevelRegistry::Normalize(pathOrId);
+			// GUID ならマニフェストのパスへ直してからキーを作る（スロットのキーと自動リロードの対象を解決後のパスにする。設計書/エディタ/E13_アセットGUID.md 2.）
+			const std::string key = LevelRegistry::Normalize(res::ResolveAssetReference(pathOrId));
 
 			// 循環サブLevel 参照の検出（A→B→A など）。無限ロードを防ぐ。
 			for (const std::string& s : loadStack_)
@@ -345,7 +346,8 @@ namespace aq
 
 		LevelId LevelManager::Find(std::string_view pathOrId) const
 		{
-			const std::string key = LevelRegistry::Normalize(pathOrId);
+			// Load と同じく解決後のパスで探す（GUID でもパスでも同じスロットが見つかる）
+			const std::string key = LevelRegistry::Normalize(res::ResolveAssetReference(pathOrId));
 			for (uint32_t i = 0; i < static_cast<uint32_t>(slots_.size()); ++i)
 			{
 				const LevelSlot& slot = slots_[i];
@@ -464,7 +466,8 @@ namespace aq
 
 		LevelLoadHandle LevelManager::LoadAsync(std::string_view pathOrId, LevelId parent, const uint32_t entitiesPerFrame)
 		{
-			const std::string key = LevelRegistry::Normalize(pathOrId);
+			// Load と同じく、GUID ならマニフェストのパスへ直してからキーを作る（設計書/エディタ/E13_アセットGUID.md 2.）
+			const std::string key = LevelRegistry::Normalize(res::ResolveAssetReference(pathOrId));
 			std::shared_ptr<const LevelData> data = LevelRegistry::Get().Load(key);
 			if (!data)
 			{

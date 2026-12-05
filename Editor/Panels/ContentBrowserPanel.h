@@ -1,5 +1,6 @@
 #pragma once
 #include "../AssetCatalog.h"
+#include "../AssetDatabase.h"
 #include <imgui/imgui.h>
 #include <string>
 
@@ -30,6 +31,9 @@ namespace editor
 	private:
 		/** アセットの木。初めて描くときに読む */
 		AssetCatalog catalog_;
+
+		/** GUID と .meta、マニフェスト(catalog_ と同じ根。Refresh のたびに整える) */
+		AssetDatabase database_;
 
 		/** 選んでいるフォルダのパス(Refresh の後は FindFolder で確かめ、無ければ根に戻す) */
 		std::string selectedFolderPath_;

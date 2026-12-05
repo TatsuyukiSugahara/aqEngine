@@ -101,19 +101,22 @@ namespace aq
 			ImGui::DragFloat("Play Speed", &playSpeed_, 0.01f, 0.0f, 10.0f);
 
 			// --- FBX 内クリップの候補表示 (SkeletalMesh のモデルが .fbx のとき) ---
+			// model が GUID でも判定できるよう、マニフェストのパスへ直してから拡張子を見る (設計書/エディタ/E13_アセットGUID.md 2.)。
+			// 足すクリップのパスは元の model の文字列 + "#クリップ名" のまま (GUID なら "<guid>#クリップ名")。
+			const std::string resolvedModelPath = aq::res::ResolveAssetReference(fbxModelPath);
 			// 拡張子を大文字小文字問わず判定 (ASCII 前提で |32 して小文字化)。
 			bool isFbx = false;
-			if (fbxModelPath.size() >= 4)
+			if (resolvedModelPath.size() >= 4)
 			{
-				const char* e = fbxModelPath.c_str() + fbxModelPath.size() - 4;
+				const char* e = resolvedModelPath.c_str() + resolvedModelPath.size() - 4;
 				isFbx = e[0] == '.' && (e[1] | 32) == 'f' && (e[2] | 32) == 'b' && (e[3] | 32) == 'x';
 			}
 			if (isFbx)
 			{
-				if (fbxModelPath != clipListModel_)   // モデルが変わった時だけ再列挙 (キャッシュ)
+				if (resolvedModelPath != clipListModel_)   // モデルが変わった時だけ再列挙 (キャッシュ)
 				{
-					clipListModel_ = fbxModelPath;
-					aq::res::GetFbxAnimationClipNames(fbxModelPath, clipList_);
+					clipListModel_ = resolvedModelPath;
+					aq::res::GetFbxAnimationClipNames(resolvedModelPath, clipList_);
 				}
 
 				ImGui::Separator();

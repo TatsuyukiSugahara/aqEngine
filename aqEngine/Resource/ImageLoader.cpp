@@ -1,5 +1,6 @@
 #include "aq.h"
 #include "ImageLoader.h"
+#include "Resource/AssetManifest.h"
 
 #include <cctype>
 #include <cstdlib>
@@ -158,10 +159,15 @@ namespace aq
 				return false;
 			}
 
+			// GUID の参照をマニフェストのパスへ直してから扱う(設計書/エディタ/E13_アセットGUID.md 2.)。
+			// Terrain の heightmap / splatmap は ResourceManager を通らずにここを直接呼ぶ。下の拡張子の判定を
+			// GUID の文字列に対して行わないよう、安全網(候補作り)に任せずに入口で解決する。
+			const std::string assetPath = ResolveAssetReference(path);
+
 			// DirectXTex はパスを OS へ丸投げするため、ここで実在パスへ解決しておく。
 			// CWD 相対のままだと UWP で破綻する(CWD = パッケージの読み取り専用ルートで、
 			// ゲームアセットは <package>/Game/Assets/... に入る)。
-			const std::string resolved = ResolveExistingResourcePath(path);
+			const std::string resolved = ResolveExistingResourcePath(assetPath);
 
 			wchar_t widePath[WIDE_PATH_BUFFER_COUNT] = {};
 			if (!ToWidePath(resolved, widePath, WIDE_PATH_BUFFER_COUNT)) {
@@ -170,7 +176,7 @@ namespace aq
 
 			// DDS は tkm マテリアルで多用。TGA は WIC 非対応のため専用ローダ。
 			// どちらもプラットフォーム非依存の DirectXTex 実装で読める。
-			const std::string extension = GetLowerExtension(path);
+			const std::string extension = GetLowerExtension(assetPath);
 			bool loaded = false;
 			if (extension == ".dds") {
 				loaded = SUCCEEDED(DirectX::LoadFromDDSFile(widePath, DirectX::DDS_FLAGS_NONE, outMetadata, outImage));

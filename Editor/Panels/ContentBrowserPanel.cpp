@@ -103,8 +103,20 @@ namespace editor
 
 	void ContentBrowserPanel::Refresh()
 	{
+		// .meta とマニフェストを先に整える(AssetCatalog は .meta を一覧に出さないので順は結果に影響しない)
+		const bool isFirstRefresh = !catalog_.IsLoaded();
+		const AssetDatabaseRefreshResult databaseResult = database_.Refresh();
 		catalog_.Refresh();
 		errorText_.clear();
+
+		// 起動時(最初の Refresh)だけ結果を Console へ 1 行出す
+		if (isFirstRefresh) {
+			char line[256];
+			snprintf(line, sizeof(line), "[editor] asset database: %d meta created, %d guid reassigned, %d orphan meta, manifest %s",
+				databaseResult.createdMetas, databaseResult.reassignedGuids, databaseResult.orphanMetas,
+				databaseResult.manifestWritten ? "written" : "unchanged");
+			aq::StartupLog(line);
+		}
 
 		// 選んでいたフォルダが無くなっていたら根に戻す
 		if (selectedFolderPath_.empty() || catalog_.FindFolder(selectedFolderPath_) == nullptr) {

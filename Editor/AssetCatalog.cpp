@@ -105,6 +105,10 @@ namespace editor
 					child.path = JoinPath(folder.path, name);
 					folder.folders.push_back(std::move(child));
 				} else if (std::filesystem::is_regular_file(status)) {
+					// .meta と根直下のマニフェストは AssetDatabase のもの。ブラウザから名前を変えたり消したりさせない
+					if (EndsWith(name, ".meta")) continue;
+					if (depth == 0 && name == "AssetManifest.json") continue;
+
 					AssetEntry entry;
 					entry.name = name;
 					entry.path = JoinPath(folder.path, name);

@@ -1,6 +1,7 @@
 #include "aq.h"
 #include "Resource.h"
 #include "Resource/AssetPath.h"
+#include "Resource/AssetManifest.h"
 #include "ImageLoader.h"
 #include "Platform/PlatformBudget.h"
 #include <cctype>
@@ -201,7 +202,9 @@ namespace aq
 
 			// 複数クリップ選択子: "path.fbx#index" または "path.fbx#clipName"。
 			// '#' 以降をクリップ指定として切り出し、実ファイルパスは '#' より前とする。
-			std::string path = requestPath_;
+			// 分ける前に GUID の参照("<guid>#Idle")をマニフェストのパスへ直す(設計書/エディタ/E13_アセットGUID.md 2.)。
+			// ResourceManager::Load を通ったキーは解決済みだが、拡張子の判定を GUID の文字列に対して行わないよう、ここでも解決する。
+			std::string path = ResolveAssetReference(requestPath_);
 			std::string clipSelector;
 			const size_t hashPos = path.find('#');
 			if (hashPos != std::string::npos) {
@@ -275,6 +278,7 @@ namespace aq
 				}
 
 				*fp = nullptr;
+				// GUID の参照はこの候補作り(BuildAssetPathCandidates)の中でマニフェストのパスへ直る(安全網。設計書/エディタ/E13_アセットGUID.md 2.)
 				std::vector<std::string> candidates;
 				BuildAssetPathCandidates(filePath, candidates);
 				for (const std::string& path : candidates) {

@@ -16,6 +16,7 @@
 #include "Graphics/Shader.h"
 #include "Graphics/Meshlet.h"
 #include "Math/Bounds.h"
+#include "Resource/AssetManifest.h"
 #include "Util/CRC32.h"
 #include "Util/ThreadPool.h"
 
@@ -969,9 +970,16 @@ public:\
 			using BankPair = std::pair<uint32_t, ResourceBankBase*>;
 			static BankHashMap bankMap_;
 
+			/**
+			 * キャッシュのキーを作る(Load / Unload の入口)
+			 *
+			 * 先に GUID の参照("<guid>" / "<guid>#…")をマニフェストのパスへ直す(設計書/エディタ/E13_アセットGUID.md 2.)。
+			 * キーは解決後のパスなので、同じアセットを GUID とパスの両方で呼んでもキャッシュは 1 つになり、
+			 * ローダーの拡張子の判定・兄弟のテクスチャ探しも解決後のパスで行われる。
+			 */
 			static std::string NormalizeResourcePath(const char* path)
 			{
-				std::string normalized = path ? path : "";
+				std::string normalized = ResolveAssetReference(path ? path : "");
 				std::replace(normalized.begin(), normalized.end(), '\\', '/');
 				if (normalized.compare(0, 2, "./") == 0) {
 					normalized.erase(0, 2);

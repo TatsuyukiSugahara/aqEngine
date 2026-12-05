@@ -27,6 +27,8 @@
 // E11a で T16 (a) シーンビューの数学(Math/Bounds.h の IntersectRayAABB と、Camera の ScreenPointToRay / WorldToClip の往復)を足した。画面も Engine も作らない(全構成)。
 // E11b で T16 (b) ノードとエンティティの対応表(LevelEditModel::FindPreviewEntities / FindEditIdOfEntity)を足した。T8 と同じ Engine + EntityContext の環境で行う(Debug 構成のみ)。
 // E11c で T16 (c) ギズモ(Editor の GizmoMath の往復、Commands/CompositeCommand.cpp、Transform の無い実体ノードへの AddComponentCommand)を足した(Debug 構成のみ)。
+// E13a で T18 (a) アセット GUID(IsAssetGuid、AssetManifest、ResourceManager のキーと JoinPath の GUID の解決、Editor の AssetDatabase)を足した。
+// Editor の AssetDatabase.cpp を直接コンパイルして使う。一時フォルダで行い、Engine は Create だけする(全構成)。
 #include "aq.h"
 #include "ECS/ComponentRegistry.h"
 #include "ECS/AlignedStorage.h"
@@ -38,6 +40,11 @@
 #include "Util/SimpleJson.h"
 #include "ConsoleLog.h"                    // T14(Editor のソースを全構成で直接コンパイルする)
 #include "AssetCatalog.h"                  // T15(Editor のソースを全構成で直接コンパイルする)
+#include "AssetDatabase.h"                 // T18 (a)(Editor のソースを全構成で直接コンパイルする)
+#include "ECS/PrefabSerializer.h"
+#include "Resource/AssetManifest.h"
+#include "Resource/ParticleLoader.h"
+#include "Resource/ParticleSystemData.h"
 #ifdef AQ_DEBUG_IMGUI
 #include "PrefabAuthoring.h"               // T15 (b)(Editor のソースを Debug だけ直接コンパイルする)
 #include "ECS/PrefabSerializer.h"
@@ -159,7 +166,9 @@ namespace
 			"      T15 (a) アセットの一覧(Editor の AssetCatalog の ClassifyAsset と、TestData/T15_Assets の木の読み込み)を試す。\\n"
 			"      T16 (a) シーンビューの数学(IntersectRayAABB と、Camera の ScreenPointToRay / WorldToClip の往復)を試す。\n"
 			"      Debug 構成では T16 (b) ノードとエンティティの対応表(プレビューの生成・参照ノードの部分木・ReleasePreview)と\n"
-			"      T16 (c) ギズモ(GizmoMath の往復、CompositeCommand、Transform の追加の取り消し)も試す。\n");
+			"      T16 (c) ギズモ(GizmoMath の往復、CompositeCommand、Transform の追加の取り消し)も試す。\n"
+			"      T18 (a) アセット GUID(IsAssetGuid、AssetManifest、GUID とパスの ResourceManager のキャッシュ、\n"
+			"      JoinPath の GUID、Editor の AssetDatabase)を一時フォルダで試す。\n");
 	}
 
 
@@ -6924,6 +6933,375 @@ namespace
 #endif
 
 
+	/** T18 (a) の一時フォルダの名前(一時ディレクトリの下。試験の終わりに消す) */
+	static constexpr const char* T18_TEMP_DIR = "ReflectionTest_T18";
+
+	/** T18 (a) の試験用の GUID(表に載せるもの) */
+	static constexpr const char* T18_GUID_MODEL     = "0123456789abcdef0123456789abcdef";
+	static constexpr const char* T18_GUID_BOX       = "11111111111111111111111111111111";
+	static constexpr const char* T18_GUID_INNER     = "22222222222222222222222222222222";
+	static constexpr const char* T18_GUID_SUB_LEVEL = "33333333333333333333333333333333";
+	static constexpr const char* T18_GUID_PARTICLE  = "44444444444444444444444444444444";
+
+	/** T18 (a) の表に無い GUID */
+	static constexpr const char* T18_GUID_MISSING   = "fedcba9876543210fedcba9876543210";
+
+	/** T18 (a) の AssetDatabase の孤立した .meta の GUID */
+	static constexpr const char* T18_GUID_ORPHAN    = "55555555555555555555555555555555";
+
+
+	/** T18 (a): 失敗したときだけ詳細を付けて報告する(全構成で使うので、Debug だけにある ReportOnFailure とは別に持つ) */
+	void ReportT18(TestResults& results, const std::string& testName, const bool passed, const std::string& detail)
+	{
+		Report(results, testName, passed, passed ? std::string() : detail);
+	}
+
+
+	/** T18 (a): text をそのままファイルへ書く(親のフォルダも作る。全構成で使うので T17 (c) の WriteTextFile とは別に持つ) */
+	bool WriteT18File(const std::filesystem::path& path, const std::string& text)
+	{
+		std::error_code ec;
+		std::filesystem::create_directories(path.parent_path(), ec);
+		std::ofstream ofs(path, std::ios::out | std::ios::trunc | std::ios::binary);
+		if (!ofs.is_open()) return false;
+		ofs << text;
+		return ofs.good();
+	}
+
+
+	/** T18 (a): ファイルを JSON として読む(読めなければ Null) */
+	JsonValue ReadT18Json(const std::filesystem::path& path)
+	{
+		std::ifstream ifs(path, std::ios::in | std::ios::binary);
+		if (!ifs.is_open()) return JsonValue();
+		const std::string text((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+		return aq::util::JsonParser::ParseString(text);
+	}
+
+
+	/** T18 (a): .meta の GUID を読む(読めなければ空) */
+	std::string ReadT18MetaGuid(const std::filesystem::path& metaPath)
+	{
+		const JsonValue meta = ReadT18Json(metaPath);
+		return meta["guid"].IsString() ? meta["guid"].AsString() : std::string();
+	}
+
+
+	/** T18 (a): 2 つの解決済みのノードが同じか(名前・コンポーネントの JSON・子を再帰で) */
+	bool SamePrefabNode(const aq::ecs::PrefabNodeData& a, const aq::ecs::PrefabNodeData& b)
+	{
+		if (a.name != b.name || !JsonEqualsExact(a.components, b.components) || a.children.size() != b.children.size()) return false;
+		for (size_t i = 0; i < a.children.size(); ++i) {
+			if (!SamePrefabNode(a.children[i], b.children[i])) return false;
+		}
+		return true;
+	}
+
+
+	/** T18 (a) IsAssetGuid / IsAssetGuidReference: 小文字の 16 進 32 文字だけが GUID。31 / 33 文字・大文字・パス・`#` 付き */
+	void RunAssetGuidCheckTest(TestResults& results)
+	{
+		struct Case
+		{
+			const char* name;
+			const char* input;
+			bool        isGuid;
+			bool        isReference;
+		};
+		const Case cases[] = {
+			{ "GUID",               "0123456789abcdef0123456789abcdef",      true,  true  },
+			{ "31 文字",            "0123456789abcdef0123456789abcde",       false, false },
+			{ "33 文字",            "0123456789abcdef0123456789abcdef0",     false, false },
+			{ "大文字",             "0123456789ABCDEF0123456789abcdef",      false, false },
+			{ "16 進でない文字",    "0123456789abcdeg0123456789abcdef",      false, false },
+			{ "パス",               "Assets/Models/Hero.fbx",                false, false },
+			{ "'.' を含む 32 文字", "0123456789abcdef0123456789abcd.f",      false, false },
+			{ "空",                 "",                                      false, false },
+			{ "#サブアセット付き",  "0123456789abcdef0123456789abcdef#Idle", false, true  },
+			{ "GUID の後が # でない", "0123456789abcdef0123456789abcdef/x",  false, false },
+		};
+		for (const Case& c : cases) {
+			const bool isGuid      = aq::res::IsAssetGuid(c.input);
+			const bool isReference = aq::res::IsAssetGuidReference(c.input);
+			ReportT18(results, std::string("T18 (a) IsAssetGuid ") + c.name, isGuid == c.isGuid && isReference == c.isReference,
+				"IsAssetGuid " + std::to_string(isGuid) + " / IsAssetGuidReference " + std::to_string(isReference));
+		}
+	}
+
+
+	/** T18 (a) AssetManifest: 一時フォルダのマニフェストで GUID・"<guid>#Idle"・パス・表に無い GUID を解決し、LoadFromFile / Reload で表が差し替わる */
+	void RunAssetManifestTest(TestResults& results, const std::filesystem::path& root)
+	{
+		const std::string name = "T18 (a) AssetManifest";
+		const std::filesystem::path first  = root / "Manifest1.json";
+		const std::filesystem::path second = root / "Manifest2.json";
+		// GUID でないキー・文字列でない値は読み飛ばされる
+		const bool wrote = WriteT18File(first, std::string(R"({ "version": 1, "assets": { ")") + T18_GUID_MODEL + R"(": "Assets/Models/Hero.fbx", ")"
+				+ T18_GUID_BOX + R"(": "Assets/Prefabs/Box.prefab.json", "NotAGuid": "Assets/x.png", ")" + T18_GUID_INNER + R"(": 5 } })")
+			&& WriteT18File(second, std::string(R"({ "version": 1, "assets": { ")") + T18_GUID_MODEL + R"(": "Assets/Models/Hero2.fbx" } })");
+		if (!wrote) { ReportT18(results, name, false, "試験用のマニフェストを書けない: " + root.string()); return; }
+
+		const bool loaded = aq::res::AssetManifest::LoadFromFile(first.string());
+		const std::string guidModel(T18_GUID_MODEL);
+		ReportT18(results, name + " LoadFromFile", loaded, loaded ? std::string() : "false を返した");
+		ReportT18(results, name + " GUID", aq::res::ResolveAssetReference(guidModel) == "Assets/Models/Hero.fbx"
+			&& aq::res::AssetManifest::FindPath(guidModel) == "Assets/Models/Hero.fbx", aq::res::ResolveAssetReference(guidModel));
+		ReportT18(results, name + " \"<guid>#Idle\"", aq::res::ResolveAssetReference(guidModel + "#Idle") == "Assets/Models/Hero.fbx#Idle",
+			aq::res::ResolveAssetReference(guidModel + "#Idle"));
+		ReportT18(results, name + " パスはそのまま", aq::res::ResolveAssetReference("Assets/Textures/a.png") == "Assets/Textures/a.png"
+			&& aq::res::ResolveAssetReference("") == "", aq::res::ResolveAssetReference("Assets/Textures/a.png"));
+		// 表に無い GUID はそのまま返る(警告は GUID ごとに 1 回。2 回目も同じ値)
+		const std::string missing(T18_GUID_MISSING);
+		const bool missingPassed = aq::res::ResolveAssetReference(missing) == missing && aq::res::ResolveAssetReference(missing) == missing
+			&& aq::res::ResolveAssetReference(missing + "#Idle") == missing + "#Idle" && aq::res::AssetManifest::FindPath(missing).empty();
+		ReportT18(results, name + " 表に無い GUID はそのまま", missingPassed, aq::res::ResolveAssetReference(missing));
+		ReportT18(results, name + " 不正な項目は読み飛ばす", aq::res::AssetManifest::FindPath(T18_GUID_INNER).empty()
+			&& aq::res::AssetManifest::FindPath("NotAGuid").empty() && aq::res::AssetManifest::FindPath(T18_GUID_BOX) == "Assets/Prefabs/Box.prefab.json",
+			"Inner: " + aq::res::AssetManifest::FindPath(T18_GUID_INNER));
+
+		// 別のファイルで差し替える(前の表の項目は残らない)
+		const bool reloaded = aq::res::AssetManifest::LoadFromFile(second.string());
+		ReportT18(results, name + " LoadFromFile で差し替わる", reloaded && aq::res::ResolveAssetReference(guidModel) == "Assets/Models/Hero2.fbx"
+			&& aq::res::AssetManifest::FindPath(T18_GUID_BOX).empty(), aq::res::ResolveAssetReference(guidModel));
+
+		// 読めないファイルは false で、表は空になる
+		const bool missingFile = aq::res::AssetManifest::LoadFromFile((root / "NoSuchManifest.json").string());
+		ReportT18(results, name + " 読めないファイルは空の表", !missingFile && aq::res::AssetManifest::FindPath(guidModel).empty(),
+			missingFile ? "true を返した" : aq::res::AssetManifest::FindPath(guidModel));
+
+		// Reload は既定のマニフェスト(Assets/AssetManifest.json)を読み直す。試験の GUID はそこに無い
+		aq::res::AssetManifest::LoadFromFile(first.string());
+		aq::res::AssetManifest::Reload();
+		ReportT18(results, name + " Reload で既定のマニフェストに戻る", aq::res::AssetManifest::FindPath(guidModel) != "Assets/Models/Hero.fbx",
+			aq::res::AssetManifest::FindPath(guidModel));
+	}
+
+
+	/**
+	 * T18 (a) ResourceManager::Load / Unload: 同じアセットを GUID とパスで呼んでもキャッシュは 1 つ(キーは解決後のパス)。
+	 * 画面無しで読める ParticleSystemData(.particle は JSON。GPU を使わない)を使い、ここだけ ResourceManager と ThreadPool を作る
+	 */
+	void RunAssetGuidResourceTest(TestResults& results, const std::filesystem::path& root)
+	{
+		const std::string name = "T18 (a) ResourceManager";
+		const std::string particlePath = root.generic_string() + "/Particles/Spark.particle";
+		const std::filesystem::path manifest = root / "ResourceManifest.json";
+		if (!WriteT18File(particlePath, R"({ "version": 1, "name": "T18", "emitters": [ {} ] })")
+			|| !WriteT18File(manifest, std::string(R"({ "version": 1, "assets": { ")") + T18_GUID_PARTICLE + R"(": ")" + particlePath + R"(" } })")
+			|| !aq::res::AssetManifest::LoadFromFile(manifest.string())) {
+			ReportT18(results, name, false, "試験用のファイルを書けない: " + root.string());
+			return;
+		}
+
+		using aq::res::ResourceManager;
+		aq::util::ThreadPool::Initialize(2);
+		ResourceManager::Initialize();
+		ResourceManager::RegisterBank<aq::res::ParticleSystemData, aq::res::TResourceBank<aq::res::ParticleSystemData>>();
+		ResourceManager::Reflection<aq::res::ParticleSystemData, aq::res::ParticleLoader>();
+		{
+			ResourceManager& manager = ResourceManager::Get();
+			const auto byGuid = manager.Load<aq::res::ParticleSystemData>(T18_GUID_PARTICLE);
+			const auto byPath = manager.Load<aq::res::ParticleSystemData>(particlePath.c_str());
+			ReportT18(results, name + " GUID とパスで同じキャッシュ", byGuid && byGuid == byPath, byGuid ? "別の実体" : "null");
+
+			// Unload は Load と同じ NormalizeResourcePath でキーを作るが、読み込み中のエントリは外さない。
+			// 読み込みの完了(Finish)には ResourceManager::Update(GraphicsDevice を使う)が要り、画面無しでは
+			// 完了させられないので、Unload は試さない(キーが 1 つになることは上の Load で確かめた)
+			const auto& reloaded = byPath;
+
+			// 読み込みの完了(Finish)は ResourceManager の破棄が待って行う(Update は GraphicsDevice を使うので呼ばない)
+			ResourceManager::Finalize();
+			ReportT18(results, name + " GUID で読めた", byGuid && byGuid->IsCompleted() && reloaded && reloaded->IsCompleted(),
+				byGuid && byGuid->IsFailed() ? "読み込みに失敗" : "完了していない");
+		}
+		aq::util::ThreadPool::Finalize();
+	}
+
+
+	/** T18 (a) PrefabSerializer / LevelSerializer の JoinPath: GUID は基準のフォルダに依らずマニフェストのパスで解決する */
+	void RunAssetGuidJoinPathTest(TestResults& results, const std::filesystem::path& root)
+	{
+		const std::string name    = "T18 (a) JoinPath";
+		const std::string rootStr = root.generic_string();
+		const std::string guidBox(T18_GUID_BOX);
+		const std::string guidInner(T18_GUID_INNER);
+		const std::string guidSub(T18_GUID_SUB_LEVEL);
+		const std::string missing(T18_GUID_MISSING);
+
+		// Box は子 Inner を GUID で参照する(Inner は Box と別のフォルダにあるので、基準のフォルダと結合すると見つからない)。
+		// 基準のフォルダ(Elsewhere)には表に無い GUID の名前のファイルを置く(結合されると読めてしまうので、されないことを確かめる)
+		const bool wrote =
+			WriteT18File(root / "Prefabs" / "Box.prefab.json", R"({ "name": "Box", "components": { "Transform": { "position": [1, 2, 3] } },
+				"children": [ { "name": "Inner", "prefab": ")" + guidInner + R"(" } ] })")
+			&& WriteT18File(root / "Prefabs" / "Sub" / "Inner.prefab.json", R"({ "name": "Inner", "components": { "Transform": { "position": [4, 5, 6] } } })")
+			&& WriteT18File(root / "Levels" / "Sub.level.json", R"({ "name": "Sub", "entities": [] })")
+			&& WriteT18File(root / "Elsewhere" / missing, R"({ "name": "Wrong", "components": { "Transform": {} } })")
+			&& WriteT18File(root / "JoinManifest.json", R"({ "version": 1, "assets": { ")"
+				+ guidBox + R"(": ")" + rootStr + R"(/Prefabs/Box.prefab.json", ")"
+				+ guidInner + R"(": ")" + rootStr + R"(/Prefabs/Sub/Inner.prefab.json", ")"
+				+ guidSub + R"(": ")" + rootStr + R"(/Levels/Sub.level.json" } })");
+		if (!wrote || !aq::res::AssetManifest::LoadFromFile((root / "JoinManifest.json").string())) {
+			ReportT18(results, name, false, "試験用のファイルを書けない: " + rootStr);
+			return;
+		}
+
+		// GUID で参照する Level(基準は関係の無いフォルダ)と、パスで参照する Level(基準は根)
+		const JsonValue byGuid = aq::util::JsonParser::ParseString(R"({ "name": "L", "entities": [ { "name": "E", "prefab": ")" + guidBox
+			+ R"(" } ], "subLevels": [ { "level": ")" + guidSub + R"(" } ] })");
+		const JsonValue byPath = aq::util::JsonParser::ParseString(
+			R"({ "name": "L", "entities": [ { "name": "E", "prefab": "Prefabs/Box.prefab.json" } ], "subLevels": [ { "level": "Levels/Sub.level.json" } ] })");
+		const std::string otherDir = rootStr + "/Elsewhere/Deep";
+		const std::shared_ptr<const aq::level::LevelData> levelByGuid = aq::level::LevelSerializer::FromJson(byGuid, otherDir.c_str());
+		const std::shared_ptr<const aq::level::LevelData> levelByPath = aq::level::LevelSerializer::FromJson(byPath, rootStr.c_str());
+		if (!levelByGuid || !levelByPath || levelByGuid->entities.size() != 1 || levelByPath->entities.size() != 1) {
+			ReportT18(results, name, false, "Level を解決できない");
+			return;
+		}
+
+		const aq::ecs::PrefabNodeData& guidNode = levelByGuid->entities[0];
+		const aq::ecs::PrefabNodeData& pathNode = levelByPath->entities[0];
+		const bool innerResolved = guidNode.children.size() == 1 && guidNode.children[0].components.Contains("Transform");
+		ReportT18(results, name + " 参照ノードの解決結果がパスと同じ", SamePrefabNode(guidNode, pathNode) && guidNode.components.Contains("Transform") && innerResolved,
+			"GUID " + StringifyOneLine(guidNode.components) + " / パス " + StringifyOneLine(pathNode.components));
+
+		const std::string expectedSub = rootStr + "/Levels/Sub.level.json";
+		const bool subPassed = levelByGuid->subLevels.size() == 1 && levelByPath->subLevels.size() == 1
+			&& levelByGuid->subLevels[0].path == expectedSub && levelByPath->subLevels[0].path == expectedSub;
+		ReportT18(results, name + " サブ Level の GUID", subPassed, levelByGuid->subLevels.empty() ? "サブ Level が無い" : levelByGuid->subLevels[0].path);
+
+		// PrefabSerializer::FromJson でも同じ(基準のフォルダに依らない)
+		const aq::ecs::Prefab prefabByGuid = aq::ecs::PrefabSerializer::FromJson(
+			aq::util::JsonParser::ParseString(R"({ "name": "E", "prefab": ")" + guidBox + R"(" })"), "no/such/dir");
+		ReportT18(results, name + " PrefabSerializer::FromJson", prefabByGuid.IsValid() && SamePrefabNode(prefabByGuid.Data()->root, pathNode),
+			prefabByGuid.IsValid() ? StringifyOneLine(prefabByGuid.Data()->root.components) : "無効");
+
+		// 表に無い GUID は基準のフォルダと結合しない(同じ名前のファイルが基準のフォルダにあっても読まない)
+		const aq::ecs::Prefab prefabMissing = aq::ecs::PrefabSerializer::FromJson(
+			aq::util::JsonParser::ParseString(R"({ "name": "M", "prefab": ")" + missing + R"(" })"), (rootStr + "/Elsewhere").c_str());
+		ReportT18(results, name + " 表に無い GUID は基準のフォルダと結合しない",
+			prefabMissing.IsValid() && !prefabMissing.Data()->root.components.Contains("Transform"),
+			prefabMissing.IsValid() ? StringifyOneLine(prefabMissing.Data()->root.components) : "無効");
+	}
+
+
+	/**
+	 * T18 (a) AssetDatabase(Editor の AssetDatabase.cpp を直接コンパイルする): 一時フォルダで .meta が作られる・既存の GUID は変わらない・
+	 * 孤立した .meta は消さない・重複した GUID はパスの辞書順で後のほうが振り直される・マニフェストが書かれ、内容が変わらなければ書き直さない
+	 */
+	void RunAssetDatabaseTest(TestResults& results, const std::filesystem::path& tempRoot)
+	{
+		namespace fs = std::filesystem;
+		const std::string name = "T18 (a) AssetDatabase";
+
+		// 根のフォルダ名は Assets でなくてもよい(マニフェストのパスは常に "Assets/" から始まる)
+		const fs::path root     = tempRoot / "DbRoot";
+		const fs::path manifest = root / editor::AssetDatabase::MANIFEST_NAME;
+		if (!WriteT18File(root / "a.txt", "a") || !WriteT18File(root / "Sub" / "b.png", "b") || !WriteT18File(root / ".hidden", "h")) {
+			ReportT18(results, name, false, "試験用のファイルを書けない: " + root.string());
+			return;
+		}
+
+		editor::AssetDatabase database(root.generic_string());
+		std::error_code ec;
+
+		// 1 回目: 対象の 2 つに .meta ができる(. で始まる名前・マニフェストは対象外)
+		const editor::AssetDatabaseRefreshResult first = database.Refresh(false);
+		const std::string guidA = ReadT18MetaGuid(root / "a.txt.meta");
+		const std::string guidB = ReadT18MetaGuid(root / "Sub" / "b.png.meta");
+		const JsonValue   metaA = ReadT18Json(root / "a.txt.meta");
+		ReportT18(results, name + " .meta が作られる", first.createdMetas == 2 && first.reassignedGuids == 0 && first.orphanMetas == 0
+			&& aq::res::IsAssetGuid(guidA) && aq::res::IsAssetGuid(guidB) && guidA != guidB && metaA["version"].AsInt(0) == 1
+			&& !fs::exists(root / ".hidden.meta", ec) && !fs::exists(manifest.string() + ".meta", ec),
+			"created " + std::to_string(first.createdMetas) + " / A " + guidA + " / B " + guidB);
+		ReportT18(results, name + " FindGuid / FindPath", database.FindGuid("Assets/a.txt") == guidA && database.FindGuid("Assets/Sub/b.png") == guidB
+			&& database.FindPath(guidA) == "Assets/a.txt" && database.FindPath(guidB) == "Assets/Sub/b.png" && database.FindGuid("Assets/none.txt").empty(),
+			database.FindPath(guidA) + " / " + database.FindPath(guidB));
+
+		const JsonValue written = ReadT18Json(manifest);
+		ReportT18(results, name + " マニフェストが書かれる", first.manifestWritten && written["version"].AsInt(0) == 1
+			&& written["assets"].GetObject().size() == 2 && written["assets"][guidA].AsString() == "Assets/a.txt"
+			&& written["assets"][guidB].AsString() == "Assets/Sub/b.png", StringifyOneLine(written));
+
+		// 書いたマニフェストを実行時の表として読める
+		ReportT18(results, name + " 実行時の表で解決できる", aq::res::AssetManifest::LoadFromFile(manifest.string())
+			&& aq::res::ResolveAssetReference(guidA) == "Assets/a.txt", aq::res::ResolveAssetReference(guidA));
+
+		// 2 回目・別の実体: GUID は変わらず、内容が同じなのでマニフェストを書き直さない
+		const editor::AssetDatabaseRefreshResult second = database.Refresh(false);
+		editor::AssetDatabase                    fresh(root.generic_string());
+		const editor::AssetDatabaseRefreshResult third  = fresh.Refresh(false);
+		ReportT18(results, name + " 既存の GUID は変わらず、マニフェストを書き直さない",
+			second.createdMetas == 0 && !second.manifestWritten && third.createdMetas == 0 && !third.manifestWritten
+			&& ReadT18MetaGuid(root / "a.txt.meta") == guidA && fresh.FindGuid("Assets/a.txt") == guidA && fresh.FindGuid("Assets/Sub/b.png") == guidB,
+			"2 回目 created " + std::to_string(second.createdMetas) + " written " + std::to_string(second.manifestWritten)
+			+ " / 別の実体 created " + std::to_string(third.createdMetas) + " written " + std::to_string(third.manifestWritten));
+
+		// 孤立した .meta は数えるだけで消さない
+		WriteT18File(root / "gone.txt.meta", std::string(R"({ "guid": ")") + T18_GUID_ORPHAN + R"(", "version": 1 })");
+		const editor::AssetDatabaseRefreshResult orphan = database.Refresh(false);
+		ReportT18(results, name + " 孤立した .meta は消さない", orphan.orphanMetas == 1 && fs::exists(root / "gone.txt.meta", ec)
+			&& database.FindPath(T18_GUID_ORPHAN).empty(), "orphan " + std::to_string(orphan.orphanMetas));
+
+		// 重複した GUID(.meta を写した)は、パスの辞書順で後のほう(c.txt)が振り直される
+		WriteT18File(root / "c.txt", "c");
+		fs::copy_file(root / "a.txt.meta", root / "c.txt.meta", fs::copy_options::overwrite_existing, ec);
+		const editor::AssetDatabaseRefreshResult duplicate = database.Refresh(false);
+		const std::string guidC = ReadT18MetaGuid(root / "c.txt.meta");
+		ReportT18(results, name + " 重複した GUID は後のほうを振り直す", duplicate.reassignedGuids == 1 && duplicate.createdMetas == 0
+			&& duplicate.manifestWritten && ReadT18MetaGuid(root / "a.txt.meta") == guidA && aq::res::IsAssetGuid(guidC) && guidC != guidA
+			&& database.FindGuid("Assets/c.txt") == guidC && database.FindGuid("Assets/a.txt") == guidA,
+			"reassigned " + std::to_string(duplicate.reassignedGuids) + " / C " + guidC);
+
+		// Register: その場で 1 つだけ登録する(.meta とマニフェスト)。2 回目は同じ GUID
+		WriteT18File(root / "d.txt", "d");
+		const std::string guidD      = database.Register("Assets/d.txt", false);
+		const std::string guidDAgain = database.Register("Assets/d.txt", false);
+		ReportT18(results, name + " Register", aq::res::IsAssetGuid(guidD) && guidDAgain == guidD && ReadT18MetaGuid(root / "d.txt.meta") == guidD
+			&& database.FindPath(guidD) == "Assets/d.txt" && ReadT18Json(manifest)["assets"][guidD].AsString() == "Assets/d.txt",
+			"GUID " + guidD + " / 2 回目 " + guidDAgain);
+
+		// GenerateGuid
+		const std::string generated1 = editor::AssetDatabase::GenerateGuid();
+		const std::string generated2 = editor::AssetDatabase::GenerateGuid();
+		ReportT18(results, name + " GenerateGuid", aq::res::IsAssetGuid(generated1) && aq::res::IsAssetGuid(generated2) && generated1 != generated2,
+			generated1 + " / " + generated2);
+	}
+
+
+	/**
+	 * T18 (a) アセット GUID の仕組み(E13a。全構成)
+	 *
+	 * 一時フォルダ(ReflectionTest_T18。終わりに消す)に試験用のマニフェストとファイルを書いて試す。
+	 * 表に無い GUID の解決はコンテンツ基点を引く(Engine::Get() を使う)ので、T8 と同じく Engine を Create だけする。
+	 * 最後にグローバルのマニフェストを既定のファイルから読み直して元に戻す(Reload)
+	 */
+	void RunAssetGuidTests(TestResults& results)
+	{
+		namespace fs = std::filesystem;
+
+		const bool engineCreatedHere = !aq::Engine::IsCreated();
+		if (engineCreatedHere) aq::Engine::Create();
+
+		std::error_code ec;
+		fs::path        tempRoot = fs::temp_directory_path(ec) / T18_TEMP_DIR;
+		fs::remove_all(tempRoot, ec);
+		fs::create_directories(tempRoot, ec);
+		// macOS の一時フォルダは /var が /private/var へのリンクなので、リンクを解く(T17 (c) と同じ)
+		const fs::path canonicalRoot = fs::canonical(tempRoot, ec);
+		if (!ec) tempRoot = canonicalRoot;
+
+		RunAssetGuidCheckTest(results);
+		RunAssetManifestTest(results, tempRoot);
+		RunAssetGuidResourceTest(results, tempRoot);
+		RunAssetGuidJoinPathTest(results, tempRoot);
+		RunAssetDatabaseTest(results, tempRoot);
+
+		aq::res::AssetManifest::Reload();
+		fs::remove_all(tempRoot, ec);
+		if (engineCreatedHere) aq::Engine::Release();
+	}
+
+
 	int RunSelfTest(const Options& options)
 	{
 		// コンポーネントの登録(Application::Initialize と同じ順)
@@ -6980,6 +7358,7 @@ namespace
 #else
 		std::printf("        T17 (a) / (b) / (c): AQ_DEBUG_IMGUI が無い構成(Release)なので行わない(LevelEditModel が無い)\n");
 #endif
+		RunAssetGuidTests(results);
 
 		std::printf("[selftest] PASS %u / FAIL %u / XFAIL %u / XPASS %u\n",
 			results.passCount, results.failCount, results.xfailCount, results.xpassCount);

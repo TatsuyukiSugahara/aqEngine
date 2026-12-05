@@ -180,6 +180,43 @@ function Write-PlainTextFile([string]$path, [string[]]$lines)
 }
 
 
+# FNV-1a 64 を計算する C# の型(asset_stamp.txt の内容ハッシュ用)。
+# PowerShell の [UInt64] の乗算はオーバーフローで例外になり、BigInteger はファイルの全バイトには遅いので、
+# unchecked な ulong の乗算(mod 2^64)を C# 側に持たせる。Windows PowerShell 5.1 / PowerShell 7 のどちらでも動く
+if (-not ('AqFnv1a64' -as [type])) {
+	Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Text;
+
+public static class AqFnv1a64
+{
+	const ulong Offset = 14695981039346656037UL;
+	const ulong Prime  = 1099511628211UL;
+
+	public static ulong HashBytes(byte[] data)
+	{
+		ulong h = Offset;
+		unchecked {
+			for (int i = 0; i < data.Length; i++) { h ^= data[i]; h *= Prime; }
+		}
+		return h;
+	}
+
+	public static ulong HashFile(string path)
+	{
+		return HashBytes(File.ReadAllBytes(path));
+	}
+
+	public static ulong HashText(string text)
+	{
+		return HashBytes(Encoding.ASCII.GetBytes(text));
+	}
+}
+'@
+}
+
+
 # resources.arsc が無圧縮(Stored)で入っていることを確認する。
 #
 # Android 30(R)以降は、インストール時に resources.arsc が
@@ -463,6 +500,7 @@ if ([string]::IsNullOrWhiteSpace($AssetsDir)) {
 
 	$prefix = $AssetsPrefix.Trim('/')
 	$indexLines = @()
+	$contentHashText = New-Object System.Text.StringBuilder
 
 	foreach ($assetFile in $assetFiles) {
 		# AssetsDir からの相対パスを '/' 区切りへ直す。
@@ -475,7 +513,11 @@ if ([string]::IsNullOrWhiteSpace($AssetsDir)) {
 
 		$assetCount++
 		$assetBytes += $assetFile.Length
+
+		# 内容のハッシュ(各ファイルの FNV-1a 64 を、この並び=相対パスの順に 16 進で連ねる)
+		[void]$contentHashText.Append(([AqFnv1a64]::HashFile($assetFile.FullName)).ToString('x16'))
 	}
+	$contentHash = ([AqFnv1a64]::HashText($contentHashText.ToString())).ToString('x16')
 
 	# AAssetDir はサブディレクトリを返さないため、端末側は APK 内を再帰的に
 	# 列挙できない。展開に必要なファイル一覧を APK 自身に持たせる
@@ -483,16 +525,16 @@ if ([string]::IsNullOrWhiteSpace($AssetsDir)) {
 	Write-PlainTextFile $indexFile $indexLines
 	$zipEntries += [PSCustomObject]@{ Name = 'assets/asset_index.txt'; Path = $indexFile }
 
-	# 展開済み判定用の印。展開先に置いた同名ファイルと文字列比較するだけなので、
-	# 内容は「ファイル数 合計バイト数」の 1 行で足りる
+	# 展開済み判定用の印。端末側は展開先に置いた同名ファイルと全文を文字列比較するだけ。
+	# 1 行目「ファイル数 合計バイト数」、2 行目「内容のハッシュ」(同じ大きさのまま中身が変わっても作り直させる)
 	$stampFile = Join-Path $stageDir 'asset_stamp.txt'
-	Write-PlainTextFile $stampFile @("$assetCount $assetBytes")
+	Write-PlainTextFile $stampFile @("$assetCount $assetBytes", $contentHash)
 	$zipEntries += [PSCustomObject]@{ Name = 'assets/asset_stamp.txt'; Path = $stampFile }
 
 	Write-Note "元ディレクトリ : $assetsFull"
 	Write-Note ("ファイル数     : {0}" -f $assetCount)
 	Write-Note ("合計バイト数   : {0:N0} ({1:N1} MB)" -f $assetBytes, ($assetBytes / 1MB))
-	Write-Note ("asset_stamp    : {0} {1}" -f $assetCount, $assetBytes)
+	Write-Note ("asset_stamp    : {0} {1} {2}" -f $assetCount, $assetBytes, $contentHash)
 }
 
 

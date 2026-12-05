@@ -425,10 +425,13 @@ namespace aq
 				return path;
 
 			// それ以外は .particle と同じフォルダ相対 (エクスポータの Textures/・Meshes/ バンドル)。
-			const size_t slash = assetPath_.find_last_of("/\\");
+			// 基準のフォルダは解決後の .particle のパスから取る (assetPath_ が GUID でも正しいフォルダになるように。
+			// 設計書/エディタ/E13_アセットGUID.md 2.)。assetPath_ 自体は serialize される正本なので書き換えない。
+			const std::string particlePath = aq::res::ResolveAssetReference(assetPath_);
+			const size_t slash = particlePath.find_last_of("/\\");
 			if (slash == std::string::npos)
 				return path;
-			return assetPath_.substr(0, slash + 1) + path;
+			return particlePath.substr(0, slash + 1) + path;
 		}
 
 
