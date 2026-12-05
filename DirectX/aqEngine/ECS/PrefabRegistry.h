@@ -39,6 +39,13 @@ namespace aq
 			// 設計 §4.3: 取得した shared_ptr を Instantiate が値捕獲して寿命を保証する。
 			std::shared_ptr<const PrefabData> Find(PrefabId id) const;
 
+			// path（GUID なら解決後のパス）のキー → PrefabId の対応を外す。無ければ何もしない。
+			// エディタのファイル操作の後に古いパスで呼ぶ（設計書/エディタ/E13_アセットGUID.md 5.）。
+			// SpawnerComponent::resolved などが PrefabId を持ち続けるので、id → データは残す
+			// （外すと Find が nullptr を返し、Spawner は再解決しないまま止まる）。
+			// 次の Resolve は読み直し、同じパスなら同じ id（パスのハッシュ）にデータを差し替える。
+			void Invalidate(std::string_view path);
+
 			// キャッシュを全消去する（シーン切替・ホットリロード用）。
 			void Clear();
 

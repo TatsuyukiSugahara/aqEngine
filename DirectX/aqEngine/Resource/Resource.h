@@ -703,6 +703,31 @@ public:\
 			 * シーン切替時などに ResourceManager::UnloadUnused() 経由で呼ばれる。
 			 */
 			virtual size_t EvictUnused() { return 0; }
+
+			/**
+			 * キーが path のものと "<path>#…" のサブアセットのものをキャッシュから外し、外した数を返す。
+			 * 読み込み中のものは外さない(UnloadOne と同じ理由)。
+			 * エディタのファイル操作(名前の変更・移動・削除)の後に古いパスで呼ばれる
+			 * (設計書/エディタ/E13_アセットGUID.md 5.)。
+			 */
+			virtual size_t EvictPath(const std::string& path) { (void)path; return 0; }
+
+			/** キーが path か "<path>#…" で、読み込み中のものがあるか */
+			virtual bool HasLoadingPath(const std::string& path) const { (void)path; return false; }
+
+
+		protected:
+			/** key が path そのものか、path のサブアセット("<path>#…")か */
+			static bool MatchesPathOrSubAsset(const std::string& key, const std::string& path)
+			{
+				if (key.size() < path.size()) {
+					return false;
+				}
+				if (key.compare(0, path.size(), path) != 0) {
+					return false;
+				}
+				return key.size() == path.size() || key[path.size()] == '#';
+			}
 		};
 
 		template <typename Resource>
@@ -795,6 +820,40 @@ public:\
 				}
 				resourceMap_.erase(it);
 				return true;
+			}
+
+			/**
+			 * キーが path のものと "<path>#…" のサブアセットのものを外す。外した数を返す。
+			 * 保持者の shared_ptr の寿命は UnloadOne と同じく影響を受けない。読み込み中のものは外さない。
+			 */
+			size_t EvictPath(const std::string& path) override
+			{
+				std::lock_guard<std::mutex> lock(mutex_);
+				size_t removed = 0;
+				for (auto it = resourceMap_.begin(); it != resourceMap_.end(); ) {
+					if (!MatchesPathOrSubAsset(it->first, path)) {
+						++it;
+						continue;
+					}
+					if (it->second && it->second->IsLoading()) {
+						++it;
+						continue;
+					}
+					it = resourceMap_.erase(it);
+					++removed;
+				}
+				return removed;
+			}
+
+			bool HasLoadingPath(const std::string& path) const override
+			{
+				std::lock_guard<std::mutex> lock(mutex_);
+				for (const auto& pair : resourceMap_) {
+					if (pair.second && pair.second->IsLoading() && MatchesPathOrSubAsset(pair.first, path)) {
+						return true;
+					}
+				}
+				return false;
 			}
 		};
 
@@ -925,6 +984,17 @@ public:\
 				}
 				return removed;
 			}
+
+			/**
+			 * すべてのバンクから、キーが path のものと "<path>#…" のサブアセットのものをキャッシュから外す。
+			 * 外した数を返す。読み込み中のものは外さない(先に IsLoadingPath で確かめて操作を断る)。
+			 * path は Load と同じ正規化を当ててから比べる。保持者の shared_ptr の寿命は影響を受けない。
+			 * エディタのファイル操作の後に古いパスで呼ぶ(設計書/エディタ/E13_アセットGUID.md 5.)。
+			 */
+			size_t InvalidatePath(const std::string& path);
+
+			/** path か "<path>#…" に読み込み中のエントリがあるか(path は Load と同じ正規化を当てて比べる) */
+			bool IsLoadingPath(const std::string& path) const;
 
 
 		private:

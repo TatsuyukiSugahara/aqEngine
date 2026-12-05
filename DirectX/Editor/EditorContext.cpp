@@ -139,6 +139,7 @@ namespace editor
 			fileRequest_    = FileRequest::None;
 			fileRequestPath_.clear();
 			applyPrefabNodeId_ = 0;
+			assetFilesChanged_ = false;
 			return;
 		}
 
@@ -164,6 +165,13 @@ namespace editor
 			needPreview = true;
 		}
 		if (ApplyFileRequest(*model)) {
+			needPreview = true;
+		}
+		// アセットのファイルが変わった(名前の変更・移動・削除)。参照ノードの木のキャッシュを捨て、プレビューを作り直す
+		// (実行時のキャッシュはファイル操作の側で古いパスについて消してある)
+		if (assetFilesChanged_) {
+			assetFilesChanged_ = false;
+			++version_;
 			needPreview = true;
 		}
 
@@ -391,6 +399,17 @@ namespace editor
 	const aq::level::LevelEditModel* EditorContext::GetModel() const
 	{
 		return FindModel();
+	}
+
+
+	std::vector<std::string> EditorContext::GetOpenFilePaths() const
+	{
+		std::vector<std::string> paths;
+		if (!currentPath_.empty()) paths.push_back(currentPath_);
+		// Prefab エディタはウィンドウの表示・非表示に関係なく、ファイルを持ったままになる
+		const std::string prefabEditorFile = aq::AppHost::Get().GetPrefabEditorHeldFile();
+		if (!prefabEditorFile.empty()) paths.push_back(prefabEditorFile);
+		return paths;
 	}
 
 

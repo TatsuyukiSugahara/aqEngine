@@ -17,6 +17,18 @@ namespace aq
 			// 名前レジストリ(shared_ptr 保持=アプリ寿命で生存)。キーは名前の 32bit ハッシュ。
 			std::unordered_map<uint32_t, std::shared_ptr<InstancedStaticMesh>> g_named;
 
+			// InvalidatePath で名前レジストリから外したメッシュ(in-flight ぶん保持してから解放する)。
+			// 名前レジストリが唯一の強参照なので、外した直後に破棄すると GPU が描画中の VB/IB/インスタンスVB を
+			// 即解放して device removed になりうる(エンジンにフェンス連動の遅延解放が無い)。
+			// 外した後は誰も AddInstance しないので Flush で instanceCount_=0 になり描画から外れ、
+			// RETIRE_FRAMES 後に解放する(旧インスタンスVB の局所遅延破棄と同じ流儀)。
+			struct RetiredMesh
+			{
+				std::shared_ptr<InstancedStaticMesh> mesh;
+				int                                  framesLeft;
+			};
+			std::vector<RetiredMesh> g_retiredNamed;
+
 			const char* InstancedShaderPath(StaticMesh::ShaderType type)
 			{
 				switch (type)
@@ -217,6 +229,17 @@ namespace aq
 
 		void InstancedStaticMesh::FlushAllRegistered()
 		{
+			// 名前レジストリから外したメッシュを計時(0 で解放)。毎フレーム 1 回ここを通る。
+			for (size_t i = 0; i < g_retiredNamed.size(); )
+			{
+				if (--g_retiredNamed[i].framesLeft <= 0) {
+					g_retiredNamed[i] = std::move(g_retiredNamed.back());
+					g_retiredNamed.pop_back();
+				} else {
+					++i;
+				}
+			}
+
 			for (size_t i = 0; i < g_registry.size(); )
 			{
 				if (auto mesh = g_registry[i].lock()) {
@@ -254,6 +277,39 @@ namespace aq
 		void InstancedStaticMesh::ClearNamed()
 		{
 			g_named.clear();
+			g_retiredNamed.clear();
+		}
+
+
+		size_t InstancedStaticMesh::InvalidatePath(const std::string& path)
+		{
+			if (path.empty()) { return 0; }
+
+			// キーは InstancedStaticMeshComponent::GetMesh が作る解決後のパス。GUID ならマニフェストで直し、
+			// ResourceManager と同じく '\\' → '/'・先頭の "./" を外して比べる
+			std::string normalized = aq::res::ResolveAssetReference(path);
+			std::replace(normalized.begin(), normalized.end(), '\\', '/');
+			if (normalized.compare(0, 2, "./") == 0) {
+				normalized.erase(0, 2);
+			}
+
+			// 名前レジストリはハッシュだけを持つので、正規化前の文字列のキーでも登録されうる。両方を外す
+			size_t removed = 0;
+			auto retireOne = [&removed](const std::string& key)
+				{
+					auto it = g_named.find(aqHash32(key.c_str()));
+					if (it == g_named.end()) { return; }
+					if (it->second) {
+						g_retiredNamed.push_back({ std::move(it->second), RETIRE_FRAMES });
+					}
+					g_named.erase(it);
+					++removed;
+				};
+			retireOne(normalized);
+			if (normalized != path) {
+				retireOne(path);
+			}
+			return removed;
 		}
 
 

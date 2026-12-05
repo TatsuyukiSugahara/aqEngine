@@ -20,6 +20,7 @@
     <ClCompile Include="AssetCatalog.cpp" />
     <ClCompile Include="AssetDatabase.cpp" />
     <ClCompile Include="AssetMigration.cpp" />
+    <ClCompile Include="AssetFileOps.cpp" />
     <ClCompile Include="PrefabAuthoring.cpp" />
     <ClCompile Include="SceneCamera.cpp" />
     <ClCompile Include="SceneOverlay.cpp" />
@@ -69,6 +70,7 @@
     <ClInclude Include="AssetCatalog.h" />
     <ClInclude Include="AssetDatabase.h" />
     <ClInclude Include="AssetMigration.h" />
+    <ClInclude Include="AssetFileOps.h" />
     <ClInclude Include="PrefabAuthoring.h" />
     <ClInclude Include="SceneCamera.h" />
     <ClInclude Include="SceneOverlay.h" />

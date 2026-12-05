@@ -15,6 +15,7 @@
 #  T17 (c) Prefab への適用(E12c。Debug のみ)は Editor の PrefabApply.cpp を直接コンパイルして試す。
 #  T18 (a) アセット GUID(E13a。全構成)は Editor の AssetDatabase.cpp を直接コンパイルして試す。
 #  T18 (b) 参照の GUID への移行(E13b。全構成)は Editor の AssetMigration.cpp を直接コンパイルして試す。
+#  T18 (c) コンテンツブラウザのファイル操作(E13c。全構成)は Editor の AssetFileOps.cpp を直接コンパイルして試す。
 #  設計書 エディタ全体設計.md 6.4 節「5. 検査ツール」(E6a / E6b)、7.8 節「9. 検査ツールの追加」(E4a)。
 #
 #  CMake 専用。vcxproj は用意していない(使い方は README.md)。
@@ -64,6 +65,11 @@ target_sources(ReflectionTest PRIVATE
 # ComponentRegistry の remapAssetRefsPtr(常時有効)と JSON だけを使い、ImGui にも LevelEditModel にも依らないので全構成で足す。
 target_sources(ReflectionTest PRIVATE
 	"${CMAKE_SOURCE_DIR}/Editor/AssetMigration.cpp")
+
+# T18 (c) ファイル操作は Editor の AssetFileOps をそのままコンパイルして使う。
+# std::filesystem と、Registry・ResourceManager・InstancedStaticMesh のキャッシュを消す口だけを使い、ImGui にも LevelEditModel にも依らないので全構成で足す。
+target_sources(ReflectionTest PRIVATE
+	"${CMAKE_SOURCE_DIR}/Editor/AssetFileOps.cpp")
 
 # ComponentRegistry とコンポーネントの実体はすべて aqEngine にあるので、aqEngine ごとリンクする。
 target_link_libraries(ReflectionTest PRIVATE aqEngine)

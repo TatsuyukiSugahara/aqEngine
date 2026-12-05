@@ -106,6 +106,9 @@ namespace editor
 		/** 起動時のプレビューを作ったか */
 		bool initialPreviewDone_ = false;
 
+		/** アセットのファイルが変わった(コンテンツブラウザのファイル操作。次の ApplyPending で版番号を進めてプレビューを作り直す) */
+		bool assetFilesChanged_ = false;
+
 		/** 生成済みをログに出したプレビュー(置き換わったら次に生成されたフレームでまた出す) */
 		aq::level::LevelId loggedPreviewId_;
 
@@ -139,6 +142,19 @@ namespace editor
 		 * ファイルの書き換えは取り消せないので、成功したら履歴を消す(dirty になる)
 		 */
 		void RequestApplyPrefab(const uint32_t nodeId);
+
+		/**
+		 * アセットのファイルが変わったことを知らせる(コンテンツブラウザの名前の変更・移動・削除。設計書/エディタ/E13_アセットGUID.md 5.)。
+		 * 次のフレームの先頭の ApplyPending で版番号を進め(参照ノードの木のキャッシュを捨てる)、プレビューを作り直す。
+		 * モデルと履歴は変えない
+		 */
+		inline void NotifyAssetFilesChanged() { assetFilesChanged_ = true; }
+
+		/**
+		 * 開いているファイル(今の Level のパスと、Prefab エディタが持っているファイル。無いものは入れない)。
+		 * コンテンツブラウザのファイル操作が、これらとそれを含むフォルダへの操作を断るのに使う
+		 */
+		std::vector<std::string> GetOpenFilePaths() const;
 
 		/**
 		 * 積んだコマンドを順に実行し、取り消し・やり直しとファイル操作を行い、必要ならプレビューを置き換える。
