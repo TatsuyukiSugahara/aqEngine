@@ -45,6 +45,9 @@ Windows(D3D11/12・Vulkan・UWP)、Mac(Metal/Vulkan)、iOS、Android に対応�
 
 - Windows: `aqEngine.sln`(Visual Studio。エンジン単体)。新しい clone では NuGet の復元が要る
   (`msbuild aqEngine.sln -t:Restore -p:RestorePackagesConfig=true`)。
+- Windows で CMake を使う前に、Bullet の prebuilt `.lib`(git 管理外。`ThirdParty/BulletPhysics/lib/`)を作る
+  (`aqEngine.sln` をビルドするか、`ThirdParty/BulletPhysics/src/{LinearMath,BulletCollision,BulletDynamics}` の vcxproj をビルド)。
+- **clone 先のパスは短くする**(深いパスだと CMake のコンパイラ検出が MSBuild のトラッカーで失敗する)。
 - CMake: `CMakeLists.txt`(エンジン単体。Sample と Tools を作る)。Mac / iOS / Android も CMake
   (`Tools/SetupCMake/README.md`)。ゲーム側のルートは `cmake/AqEngineBuild.cmake` を include する。
   この Mac は Homebrew 無しで、実行前に環境スクリプトの source が要る(手順は memory の `mac-build-environment`)。
