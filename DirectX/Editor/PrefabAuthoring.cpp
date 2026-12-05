@@ -1,7 +1,9 @@
 #include "aq.h"
 #include "PrefabAuthoring.h"
+#include "AssetDatabase.h"
 #include "ECS/PrefabEditNodeOps.h"
 #include "Level/LevelEditModel.h"
+#include "Resource/AssetManifest.h"
 #include <algorithm>
 #include <filesystem>
 #include <system_error>
@@ -179,9 +181,17 @@ namespace editor
 	}
 
 
+	std::string PrefabAuthoring::MakeReference(const std::string& baseDir, const std::string& assetPath, const std::string& guid)
+	{
+		if (!guid.empty()) return guid;
+		return MakeReferencePath(baseDir, assetPath);
+	}
+
+
 	std::string PrefabAuthoring::RebaseReference(const std::string& ref, const std::string& fromDir, const std::string& toDir)
 	{
-		if (ref.empty() || IsAbsoluteReference(ref)) return ref;
+		// GUID の参照は基準のフォルダに依らないので、付け替えない(設計書/エディタ/E13_アセットGUID.md 2.)
+		if (ref.empty() || IsAbsoluteReference(ref) || aq::res::IsAssetGuidReference(ref)) return ref;
 
 		// fromDir が空なら ref は作業ディレクトリ基準
 		const std::string joined = fromDir.empty() ? Normalize(ref) : Normalize(fromDir + "/" + ref);
@@ -196,8 +206,10 @@ namespace editor
 
 
 	bool PrefabAuthoring::CreatePrefabFromNode(const aq::level::LevelEditModel& model, const uint32_t nodeId, const std::string& folder,
-	                                           std::string& outPath, std::string* error)
+	                                           std::string& outPath, std::string* error, AssetDatabase* database, std::string* outGuid)
 	{
+		if (outGuid != nullptr) outGuid->clear();
+
 		const aq::ecs::PrefabEditNode* node = model.FindNode(nodeId);
 		if (node == nullptr)          return Fail(error, "The node does not exist.");
 		if (!node->prefabRef.empty()) return Fail(error, "A prefab reference node cannot be made into a prefab.");
@@ -214,6 +226,15 @@ namespace editor
 		outPath = path;
 		const std::string message = "[editor] prefab created: " + path;
 		aq::StartupLog(message.c_str());
+
+		// 次のフレームの Refresh を待たず、その場で GUID を作る(参照を GUID で書くため。登録できなければパスの参照になる)
+		if (database != nullptr) {
+			const std::string guid = database->Register(path);
+			if (guid.empty()) {
+				aq::StartupLog(("[editor] prefab created, but no guid was registered: " + path).c_str());
+			}
+			if (outGuid != nullptr) *outGuid = guid;
+		}
 		return true;
 	}
 }

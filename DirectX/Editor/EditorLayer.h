@@ -93,7 +93,7 @@ namespace editor
 		 */
 		void DrawSceneViewOverlay(const bool isEdit, const ImVec2& imageMin, const ImVec2& imageMax, const bool isHovered);
 
-		/** メインメニューバー。左から File メニュー、Edit メニュー、Window メニュー、再生のツールバー、今のパス */
+		/** メインメニューバー。左から File メニュー、Edit メニュー、Assets メニュー、Window メニュー、再生のツールバー、今のパス */
 		void DrawMainMenuBar();
 
 		/** メインメニューバーの Window メニュー(パネルの表示の切り替え) */

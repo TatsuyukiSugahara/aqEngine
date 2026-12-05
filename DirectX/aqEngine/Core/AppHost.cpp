@@ -668,6 +668,26 @@ namespace aq
 	}
 
 
+	std::string AppHost::GetPrefabEditorHeldFile() const
+	{
+#ifdef AQ_DEBUG_IMGUI
+		return prefabEditorPanel_ ? prefabEditorPanel_->GetHeldFilePath() : std::string();
+#else
+		return std::string();
+#endif
+	}
+
+
+	bool AppHost::ReloadPrefabEditorHeldFile()
+	{
+#ifdef AQ_DEBUG_IMGUI
+		return prefabEditorPanel_ && prefabEditorPanel_->ReloadHeldFile();
+#else
+		return false;
+#endif
+	}
+
+
 	void AppHost::SetEditorLayer(IEditorLayer* layer)
 	{
 		editorLayer_ = layer;

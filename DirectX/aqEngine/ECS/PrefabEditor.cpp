@@ -204,6 +204,27 @@ namespace aq
 		}
 
 
+		std::string PrefabEditorPanel::GetHeldFilePath() const
+		{
+			return root_ ? std::string(pathBuf_) : std::string();
+		}
+
+
+		bool PrefabEditorPanel::ReloadHeldFile()
+		{
+			if (!root_) return false;
+
+			std::string error;
+			if (!LoadFromPathBuf(&error))
+			{
+				aq::StartupLog(("[editor] prefab editor: " + error).c_str());
+				return false;
+			}
+			pendingDelete_ = nullptr;
+			return true;
+		}
+
+
 		void PrefabEditorPanel::SpawnPreview()
 		{
 			if (!root_) return;

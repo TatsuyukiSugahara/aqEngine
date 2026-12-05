@@ -176,6 +176,7 @@ namespace aq
 			/**
 			 * 参照ノードの prefab とファイル参照の subLevel の path のうち、絶対パスでないものがあれば true。
 			 * 絶対の判定は PrefabSerializer の JoinPath と同じ（区切りを '/' にそろえて、先頭が '/' か 2 文字目が ':'）。
+			 * GUID の参照（"<guid>" / "<guid>#…"）は基準のフォルダに依らないので数えない（設計書/エディタ/E13_アセットGUID.md 4.）。
 			 * トップレベル・子孫・インライン subLevel（入れ子を含む）のすべてを調べる
 			 */
 			bool HasRelativeReferences() const;

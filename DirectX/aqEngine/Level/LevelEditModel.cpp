@@ -246,10 +246,23 @@ namespace aq
 			}
 
 
+			/**
+			 * 参照の文字列が、基準のフォルダに依る相対参照か
+			 *
+			 * GUID の参照は基準のフォルダに依らない（JoinReferencePath がマニフェストのパスにする）ので相対参照に数えない
+			 * （設計書/エディタ/E13_アセットGUID.md 4.）。
+			 */
+			bool IsRelativeReference(const std::string& ref)
+			{
+				if (res::IsAssetGuidReference(ref)) { return false; }
+				return !IsAbsolutePath(ref);
+			}
+
+
 			bool NodesHaveRelativeReference(const NodeList& nodes)
 			{
 				for (const auto& node : nodes) {
-					if (!node->prefabRef.empty() && !IsAbsolutePath(node->prefabRef)) { return true; }
+					if (!node->prefabRef.empty() && IsRelativeReference(node->prefabRef)) { return true; }
 					if (NodesHaveRelativeReference(node->children)) { return true; }
 				}
 				return false;
@@ -262,7 +275,7 @@ namespace aq
 					if (sub.isInline) {
 						if (NodesHaveRelativeReference(sub.entities)) { return true; }
 						if (SubLevelsHaveRelativeReference(sub.subLevels)) { return true; }
-					} else if (!IsAbsolutePath(sub.path)) {
+					} else if (IsRelativeReference(sub.path)) {
 						return true;
 					}
 				}

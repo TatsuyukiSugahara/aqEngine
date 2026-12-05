@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "ContentBrowserPanel.h"
 #include "../Commands/NodeCommands.h"
+#include "../AssetMigration.h"
 #include "../EditorContext.h"
 #include "../PrefabAuthoring.h"
 #include "Core/AppHost.h"
@@ -31,6 +32,12 @@ namespace editor
 
 		/** Level のファイルの末尾 */
 		static constexpr const char* LEVEL_SUFFIX = ".level.json";
+
+		/** 参照の GUID への移行の確認のモーダルの名前 */
+		static constexpr const char* CONVERT_POPUP_NAME = "Convert References to GUID";
+
+		/** 失敗・拒否の表示色(LevelFileMenu と同じ) */
+		static constexpr ImVec4 ERROR_TEXT_COLOR = ImVec4(1.0f, 0.4f, 0.4f, 1.0f);
 
 
 		/** text が suffix で終わるか(大文字小文字を無視する) */
@@ -98,6 +105,30 @@ namespace editor
 	std::string ContentBrowserPanel::TakeOpenLevelRequest()
 	{
 		return std::exchange(pendingOpenLevel_, std::string());
+	}
+
+
+	void ContentBrowserPanel::DrawAssetsMenu()
+	{
+		// ImGui のフォントは ASCII のみを読み込んでいるので英語で出す。Play / Pause 中は出さない(Edit のときだけ)
+		const bool isEdit = aq::AppHost::Get().GetRunMode() == aq::RunMode::Edit;
+		if (!ImGui::BeginMenu("Assets", isEdit)) return;
+
+		if (ImGui::MenuItem("Convert References to GUID")) {
+			openConvertPopup_ = true;
+		}
+		ImGui::EndMenu();
+	}
+
+
+	void ContentBrowserPanel::DrawPopups(EditorContext& context)
+	{
+		// OpenPopup と BeginPopupModal は同じ ID の階層で呼ぶ必要があるので、メニューの中ではなくここで開く
+		if (openConvertPopup_) {
+			openConvertPopup_ = false;
+			ImGui::OpenPopup(CONVERT_POPUP_NAME);
+		}
+		DrawConvertPopup(context);
 	}
 
 
@@ -235,7 +266,8 @@ namespace editor
 
 		// 種類のあるファイルだけドラッグ元にする。荷物を置けなかったら(パスが長すぎるなど)何も出さない
 		if (entry.kind != aq::ecs::AssetKind::None && ImGui::BeginDragDropSource(ImGuiDragDropFlags_None)) {
-			if (aq::editor::SetAssetDragPayload(entry.kind, entry.path)) {
+			// GUID のあるアセットは荷物に GUID も入れる(ドロップ先は GUID を値にする。無ければパスのまま)
+			if (aq::editor::SetAssetDragPayload(entry.kind, entry.path, database_.FindGuid(entry.path))) {
 				ImGui::TextUnformatted(entry.name.c_str());
 			}
 			ImGui::EndDragDropSource();
@@ -290,10 +322,12 @@ namespace editor
 				const std::string nodeName = node->name;
 
 				std::string outPath;
+				std::string outGuid;
 				std::string error;
-				if (PrefabAuthoring::CreatePrefabFromNode(*model, editId, folderPath, outPath, &error)) {
+				// 書いた直後に GUID を登録し、参照は GUID で書く(登録できなければ相対パス)
+				if (PrefabAuthoring::CreatePrefabFromNode(*model, editId, folderPath, outPath, &error, &database_, &outGuid)) {
 					context.Submit(std::make_unique<ReplaceWithReferenceCommand>(
-						editId, PrefabAuthoring::MakeReferencePath(model->GetBaseDir(), outPath), nodeName));
+						editId, PrefabAuthoring::MakeReference(model->GetBaseDir(), outPath, outGuid), nodeName));
 
 					// 作ったフォルダとファイルを選び、木は次のフレームの先頭で読み直す
 					// (このドロップ先は木をたどる途中にもあるので、ここで読み直すとたどっている参照が無効になる)
@@ -308,6 +342,95 @@ namespace editor
 			}
 		}
 		ImGui::EndDragDropTarget();
+	}
+
+
+	void ContentBrowserPanel::DrawConvertPopup(EditorContext& context)
+	{
+		if (!ImGui::BeginPopupModal(CONVERT_POPUP_NAME, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+
+		// 再生が始まったら閉じる(Edit のときだけ行う)
+		if (aq::AppHost::Get().GetRunMode() != aq::RunMode::Edit) {
+			ImGui::CloseCurrentPopup();
+			ImGui::EndPopup();
+			return;
+		}
+
+		ImGui::TextUnformatted("Rewrites the asset paths in every .level.json and .prefab.json under Assets to asset GUIDs");
+		ImGui::TextUnformatted("(prefab references, sub levels, component asset fields and animation clips).");
+		ImGui::TextUnformatted("Paths that cannot be converted are left as they are and listed in the Console.");
+		ImGui::TextUnformatted("The files are overwritten. This cannot be undone.");
+		ImGui::Spacing();
+
+		// 未保存の Level があると、移行の後の読み直しで変更が消える(保存すると古いパスで上書きされる)ので行わない
+		const bool isDirty = context.IsDirty();
+		if (isDirty) {
+			ImGui::TextColored(ERROR_TEXT_COLOR, "The level has unsaved changes. Save or discard them first.");
+		} else if (!context.GetCurrentPath().empty()) {
+			ImGui::Text("The open level is reloaded after the conversion: %s", context.GetCurrentPath().c_str());
+		}
+
+		// Prefab エディタは変更の有無を持たず、閉じても編集中の木を持ったままなので、移行の後に読み直す(未保存の内容は捨てる)。
+		// 表示・非表示に関係なく、持っているファイルがあれば知らせる
+		const std::string prefabEditorFile = aq::AppHost::Get().GetPrefabEditorHeldFile();
+		if (!prefabEditorFile.empty()) {
+			ImGui::TextColored(ERROR_TEXT_COLOR, "Unsaved changes in the Prefab Editor will be discarded.");
+			ImGui::Text("It is reloaded after the conversion: %s", prefabEditorFile.c_str());
+		}
+		ImGui::Spacing();
+
+		ImGui::BeginDisabled(isDirty || context.HasPendingFileRequest());
+		if (ImGui::Button("Convert")) {
+			ConvertReferencesToGuid(context);
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		if (ImGui::Button("Cancel")) {
+			ImGui::CloseCurrentPopup();
+		}
+
+		ImGui::EndPopup();
+	}
+
+
+	void ContentBrowserPanel::ConvertReferencesToGuid(EditorContext& context)
+	{
+		// 確認の後に変わっていたら行わない
+		if (aq::AppHost::Get().GetRunMode() != aq::RunMode::Edit || context.IsDirty() || context.HasPendingFileRequest()) return;
+
+		// 走査の後に足したファイルにも GUID を作ってから、表(.meta とマニフェスト)で直す
+		database_.Refresh();
+		const AssetMigrationResult result = AssetMigration::MigrateFolder(database_.GetRoot(),
+			[this](const std::string& path)
+			{
+				return database_.FindGuid(path);
+			});
+		AssetMigration::LogResult(result);
+
+		if (result.WrittenCount() > 0) {
+			// 開いている Level を読み直す(変更が無いことは上で確かめた。読み直しは次のフレームの先頭)
+			if (!context.GetCurrentPath().empty()) {
+				context.RequestOpen(context.GetCurrentPath());
+			}
+			// Prefab エディタのファイルをディスクから読み直す(古いパスの参照のまま保存されないように)
+			// (表示は変えない。持っていなければ何もしない)
+			const std::string prefabEditorFile = aq::AppHost::Get().GetPrefabEditorHeldFile();
+			if (!prefabEditorFile.empty() && !aq::AppHost::Get().ReloadPrefabEditorHeldFile()) {
+				aq::StartupLog(("[editor] asset migration: failed to reload the prefab editor: " + prefabEditorFile).c_str());
+			}
+		}
+
+		// 直せなかったもの・BOM 付き・失敗があれば、ブラウザの上にも出す(詳細は Console)
+		const int problems = result.UnresolvedCount() + result.SkippedBomCount() + result.FailedCount();
+		if (problems > 0) {
+			errorText_ = "Converted " + std::to_string(result.ConvertedCount()) + " reference(s) in " + std::to_string(result.WrittenCount())
+			           + " file(s). " + std::to_string(result.UnresolvedCount()) + " unresolved, " + std::to_string(result.SkippedBomCount())
+			           + " skipped (BOM), " + std::to_string(result.FailedCount()) + " failed. See the Console.";
+		} else {
+			errorText_.clear();
+		}
+		isRefreshRequested_ = true;
 	}
 
 

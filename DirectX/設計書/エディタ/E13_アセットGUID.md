@@ -202,6 +202,27 @@ Mac / iOS / Android のビルドと実機での確認は、Mac 機で行う(マ�
   - Game.exe(D3D12 Release)は起動して 20 秒動き、起動ログに `[asset]` の警告もエラーも無かった。
 - 未確認: Vulkan のビルド(この PC に SDK が無い)、Mac / iOS / Android。
 
+## E13b の結果(2026-12-05、Windows 機)
+
+- 実装:
+  - エンジン: パスのフィールドの表示・ドロップ・確定(`fieldwidget::DrawAssetPath`)、Level エディタの Prefab Ref とサブ Level の欄(`fieldwidget::InputAssetReference`)、Animation のクリップ、`AssetRefRemapVisitor` と `ComponentMeta::remapAssetRefsPtr`、LevelStream の `FillReflectPtrFns`、`WriteFileAtomic` の改行の指定、`AssetManifest::FindGuid`(逆引き)、荷物の `guid`。
+  - エディタ: `AssetMigration`、メニュー `Assets → Convert References to GUID`(Content Browser が持つ)、`PrefabAuthoring::MakeReference`、Prefab の作成での `Register`、Hierarchy の Prefab を置く操作での GUID、インスペクターの `Prefab` の行。
+- 実装で設計から変えたこと・足したこと:
+  - **`FillReflectPtrFns` を新しいヘッダ `ECS/ComponentReflectFns.h` に移した。** LevelComponentRegistry.cpp から呼ぶためで、これまでは ComponentRegistry.cpp の無名名前空間にあった。ImGui の Visitor を読むので、`ComponentRegistry.h` には置かず、登録する 2 つの .cpp だけが読む。
+  - **Prefab エディタが持っているファイルを引く口を、エンジンに足した。** `PrefabEditorPanel::GetHeldFilePath` / `ReloadHeldFile` と、`AppHost::GetPrefabEditorHeldFile` / `ReloadPrefabEditorHeldFile`。これまで引く口が無かった。持っているファイルは「Save が書くパス」、つまり編集中の木があるときの入力欄のパスとした。移行の後は、表示を変えずに読み直す。
+  - 責務表に無い `ECS/PrefabEditNodeOps.cpp` も変えた。Level エディタと Prefab エディタのインスペクターの「Prefab Ref」の欄がここにあるため。
+  - **`AssetManifest` は、Engine ができる前はマニフェストを読まない**(空の表を返し、覚えない)。読み込みはコンテンツ基点を求める中で `Engine::Get()` を使うので、Engine を作る前に走る試験(T4)の Enter の確定で落ちたため。`FindContentRoot` は初回の結果を固定するので、そちらでは逃がさない。
+  - **LevelStream の保存が変わった。** これまでは `serializePtr` が無く、編集モデルの保存で黙って落ちていた。いまは保存される。Add Component の一覧にも出る。`Game/Assets` に LevelStream を使うデータは無い。
+  - Level エディタの Prefab Ref とサブ Level の欄は、元の欄と同じく 1 文字ごとに値が変わる。入力がマニフェストのパスと一致した時点で GUID になる。
+  - 移行は、ファイルの中の名前のようなもの(InstancedStaticMesh の `mesh` に書いた名前など、`/`・`\`・`.` を含まない値)を対象にせず、「直せない」にも数えない。
+  - 移行で書いたファイルは、キーが辞書順に並び直る(`JsonSerializer` の出力。今の通常の保存と同じ)。
+- 確認したこと:
+  - ReflectionTest は Debug 685/685、Release 266/266 で PASS。
+  - T18(b) は、試験データでの移行・逆変換での同値性・改行とコメントの保持・BOM・2 回目の移行に加えて、**実データの移行**も確かめた。`--assets` の `.level.json` / `.prefab.json` を一時フォルダに写して移行し、移行の前後で解決した LevelData が同じだった。3 ファイルのうち 1 ファイルで、参照 5 つが GUID になり、直せない参照は 0。
+  - 設計にあった「Game.exe の見た目を撮影して比べる」は、この実データの同値性の確認に替えた。D3D12 の Game.exe は GDI で撮るとグレーになり、撮影では比べられないため。
+- ビルドは Editor(Debug / Release)と Game(D3D12・D3D11 の Debug / Release)。Editor の自己テストは Debug / Release とも終了コード 0。Editor_Release の差分ビルドで、PDB の型レコードの破損の警告(LNK4020)が出た。E12 でも同じ警告が出て、フルリビルドで消えている。コードの警告は増えていない。
+- 未確認(ユーザー確認): パスのフィールドの表示の見え方、移行を `Game/Assets` に実行してよいか。
+
 ## 評価チェックリスト
 
 ### E13a GUID の仕組み
@@ -214,10 +235,10 @@ Mac / iOS / Android のビルドと実機での確認は、Mac 機で行う(マ�
 
 ### E13b エディタが GUID で書く
 
-- [ ] パスのフィールド・参照ノード・Animation のクリップに GUID が書かれ、表示は解決したパス、無い GUID は Missing
-- [ ] 移行で、直せる参照だけが GUID になり、解決結果が移行の前後で同じ。直せない参照は報告される
-- [ ] `Game/Assets` の Level を移行した後も、Game.exe の見た目が同じ
-- [ ] T18(b) が PASS
+- [ ] パスのフィールド・参照ノード・Animation のクリップに GUID が書かれ、表示は解決したパス、無い GUID は Missing(書き込みは T18(b) で確認。表示はユーザー確認待ち)
+- [x] 移行で、直せる参照だけが GUID になり、解決結果が移行の前後で同じ。直せない参照は報告される
+- [ ] `Game/Assets` の Level を移行した後も、Game.exe の見た目が同じ(実データの写しでの同値性は T18(b) で確認。`Game/Assets` への実行はユーザー確認待ち)
+- [x] T18(b) が PASS
 
 ### E13c ファイル操作
 

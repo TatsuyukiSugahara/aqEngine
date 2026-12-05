@@ -3,6 +3,7 @@
 #include "Level/LevelEditor.h"
 #include "Level/LevelManager.h"
 #include "ECS/PrefabEditNodeOps.h"
+#include "ECS/ImGuiFieldVisitor.h"
 #include <imgui/imgui.h>
 
 
@@ -155,8 +156,11 @@ namespace aq
 		{
 			auto entity = std::make_unique<ecs::PrefabEditNode>();
 			if (asPrefab) {
+				// 参照ノード（パスは Inspector で編集）。既定のパスがマニフェストにあれば GUID で持つ（設計書/エディタ/E13_アセットGUID.md 4.）
+				static constexpr const char* DEFAULT_PREFAB_REF = "Assets/Prefabs/New.prefab.json";
+				const std::string            guid               = res::AssetManifest::FindGuid(DEFAULT_PREFAB_REF);
 				entity->name      = "Prefab";
-				entity->prefabRef = "Assets/Prefabs/New.prefab.json";   // 参照ノード（パスは Inspector で編集）
+				entity->prefabRef = guid.empty() ? std::string(DEFAULT_PREFAB_REF) : guid;
 			} else {
 				entity->name = "Entity";
 				ecs::PrefabNodeEnsureTransform(*entity);                 // 実体ノードは Transform 必須
@@ -226,10 +230,9 @@ namespace aq
 					DrawEntityList(sub.entities, "inline");
 					ImGui::Unindent();
 				} else {
-					char pathBuf[260];
-					std::snprintf(pathBuf, sizeof(pathBuf), "%s", sub.path.c_str());
+					// 表示は解決したパス、マニフェストで GUID に直せる入力は GUID で持つ（設計書/エディタ/E13_アセットGUID.md 4.）
 					ImGui::SetNextItemWidth(150.0f);
-					if (ImGui::InputText("##sub", pathBuf, sizeof(pathBuf))) { sub.path = pathBuf; }
+					ecs::fieldwidget::InputAssetReference("##sub", sub.path);
 					ImGui::SameLine();
 					ImGui::Checkbox("start", &sub.loadOnStart);
 					ImGui::SameLine();

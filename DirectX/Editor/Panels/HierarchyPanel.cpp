@@ -10,6 +10,7 @@
 #include "ECS/ComponentRegistry.h"
 #include "ECS/SceneHierarchySystem.h"
 #include "Level/LevelEditModel.h"
+#include "Resource/AssetManifest.h"
 #include <imgui/imgui.h>
 #include <string>
 
@@ -416,9 +417,11 @@ namespace editor
 		NodeParent parent;
 		parent.nodeId        = parentNodeId;
 		parent.subLevelIndex = subLevelIndex;
+		// 荷物のパスはパスのまま来る。マニフェストに GUID があれば参照は GUID で書く(無ければ相対パス。設計書/エディタ/E13_アセットGUID.md 4.)
+		const std::string guid = aq::res::AssetManifest::FindGuid(assetPath);
 		context.Submit(std::make_unique<CreateReferenceNodeCommand>(
 			parent, NODE_INDEX_APPEND, PrefabAuthoring::ReferenceNameFromPath(assetPath),
-			PrefabAuthoring::MakeReferencePath(model.GetBaseDir(), assetPath)));
+			PrefabAuthoring::MakeReference(model.GetBaseDir(), assetPath, guid)));
 	}
 
 

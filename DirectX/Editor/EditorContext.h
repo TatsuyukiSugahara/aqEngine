@@ -215,7 +215,8 @@ namespace editor
 	public:
 		/**
 		 * 別のディレクトリへの保存を許すか。相対パスの参照(Prefab の参照・ファイル参照の subLevel)があると、
-		 * 保存先のディレクトリが変わると指す先が変わってしまうので、同じディレクトリにしか保存できない
+		 * 保存先のディレクトリが変わると指す先が変わってしまうので、同じディレクトリにしか保存できない。
+		 * GUID の参照は基準のフォルダに依らないので数えない(LevelEditModel::HasRelativeReferences。設計書/エディタ/E13_アセットGUID.md 4.)
 		 */
 		static bool CanSaveTo(const aq::level::LevelEditModel& model, const std::string& path);
 

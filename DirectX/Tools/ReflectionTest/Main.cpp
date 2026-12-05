@@ -29,6 +29,8 @@
 // E11c で T16 (c) ギズモ(Editor の GizmoMath の往復、Commands/CompositeCommand.cpp、Transform の無い実体ノードへの AddComponentCommand)を足した(Debug 構成のみ)。
 // E13a で T18 (a) アセット GUID(IsAssetGuid、AssetManifest、ResourceManager のキーと JoinPath の GUID の解決、Editor の AssetDatabase)を足した。
 // Editor の AssetDatabase.cpp を直接コンパイルして使う。一時フォルダで行い、Engine は Create だけする(全構成)。
+// E13b で T18 (b)(remapAssetRefsPtr の全登録型、Editor の AssetMigration による Level / Prefab の参照の GUID への移行と逆変換での同値性、
+// 先頭のコメントと改行の保持、BOM 付きの扱い)を足した。AssetMigration.cpp を全構成で直接コンパイルする(PrefabAuthoring の確認だけ Debug)。
 #include "aq.h"
 #include "ECS/ComponentRegistry.h"
 #include "ECS/AlignedStorage.h"
@@ -41,6 +43,8 @@
 #include "ConsoleLog.h"                    // T14(Editor のソースを全構成で直接コンパイルする)
 #include "AssetCatalog.h"                  // T15(Editor のソースを全構成で直接コンパイルする)
 #include "AssetDatabase.h"                 // T18 (a)(Editor のソースを全構成で直接コンパイルする)
+#include "AssetMigration.h"                // T18 (b)(Editor のソースを全構成で直接コンパイルする)
+#include "ECS/AssetRefRemapVisitor.h"
 #include "ECS/PrefabSerializer.h"
 #include "Resource/AssetManifest.h"
 #include "Resource/ParticleLoader.h"
@@ -168,7 +172,9 @@ namespace
 			"      Debug 構成では T16 (b) ノードとエンティティの対応表(プレビューの生成・参照ノードの部分木・ReleasePreview)と\n"
 			"      T16 (c) ギズモ(GizmoMath の往復、CompositeCommand、Transform の追加の取り消し)も試す。\n"
 			"      T18 (a) アセット GUID(IsAssetGuid、AssetManifest、GUID とパスの ResourceManager のキャッシュ、\n"
-			"      JoinPath の GUID、Editor の AssetDatabase)を一時フォルダで試す。\n");
+			"      JoinPath の GUID、Editor の AssetDatabase)を一時フォルダで試す。\n"
+			"      T18 (b) remapAssetRefsPtr(全登録型)と、Editor の AssetMigration による参照の GUID への移行\n"
+			"      (逆変換での同値性・先頭のコメントと改行・BOM 付き)を一時フォルダで試す。\n");
 	}
 
 
@@ -7268,14 +7274,502 @@ namespace
 	}
 
 
+	/** T18 (b) の移行の試験データの根(一時フォルダの下。表のパスでは "Assets" になる) */
+	static constexpr const char* T18B_ROOT_DIR = "MigrateRoot";
+
+	/** T18 (b) の試験データの先頭のコメント */
+	static constexpr const char* T18B_LEVEL_COMMENT  = "// T18 (b) main level";
+	static constexpr const char* T18B_PREFAB_COMMENT = "// T18 (b) box prefab";
+
+	/** T18 (b) の登録されていない型の名前 */
+	static constexpr const char* T18B_UNKNOWN_TYPE = "T18Unknown";
+
+
+	/** T18 (b): ファイルをそのまま(バイト列で)読む。読めなければ空 */
+	std::string ReadT18Text(const std::filesystem::path& path)
+	{
+		std::ifstream ifs(path, std::ios::in | std::ios::binary);
+		if (!ifs.is_open()) return std::string();
+		return std::string((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+	}
+
+
+	/** T18 (b): LF を CRLF にする */
+	std::string ToCrlfT18(const std::string& text)
+	{
+		std::string out;
+		for (const char c : text) {
+			if (c == '\n') out += '\r';
+			out += c;
+		}
+		return out;
+	}
+
+
+	/** T18 (b): 改行がすべて CRLF か(CR の無い LF が無く、CRLF が 1 つ以上ある) */
+	bool HasOnlyCrlfT18(const std::string& text)
+	{
+		bool found = false;
+		for (size_t i = 0; i < text.size(); ++i) {
+			if (text[i] != '\n') continue;
+			if (i == 0 || text[i - 1] != '\r') return false;
+			found = true;
+		}
+		return found;
+	}
+
+
+	/** T18 (b): JSON の中の GUID の参照の文字列を、表のパス(と "#…")に直した写しを返す(コンポーネントの値をパスの文字列として比べる) */
+	/** T18 (b): GUID → パスの引き方(試験の AssetDatabase か、実データのマニフェスト) */
+	using FindPathT18 = std::function<std::string(const std::string& guid)>;
+
+
+	JsonValue ResolveGuidStringsT18(const JsonValue& value, const FindPathT18& findPath)
+	{
+		if (value.IsString()) {
+			const std::string& text = value.AsString();
+			if (!aq::res::IsAssetGuidReference(text)) return value;
+			const size_t      hash = text.find('#');
+			const std::string path = findPath(text.substr(0, hash));
+			if (path.empty()) return value;
+			return JsonValue(path + (hash == std::string::npos ? std::string() : text.substr(hash)));
+		}
+		if (value.IsArray()) {
+			JsonValue out = JsonValue::MakeArray();
+			for (const JsonValue& element : value.GetArray()) out.PushBack(ResolveGuidStringsT18(element, findPath));
+			return out;
+		}
+		if (value.IsObject()) {
+			JsonValue out = JsonValue::MakeObject();
+			for (const auto& [key, element] : value.GetObject()) out.Set(key, ResolveGuidStringsT18(element, findPath));
+			return out;
+		}
+		return value;
+	}
+
+
+	/** T18 (b): 2 つの解決済みのノードが同じか(コンポーネントの GUID はパスに直して比べる) */
+	bool SamePrefabNodeT18(const aq::ecs::PrefabNodeData& a, const aq::ecs::PrefabNodeData& b, const FindPathT18& findPath)
+	{
+		if (a.name != b.name || a.children.size() != b.children.size()) return false;
+		if (!JsonEqualsExact(ResolveGuidStringsT18(a.components, findPath), ResolveGuidStringsT18(b.components, findPath))) return false;
+		for (size_t i = 0; i < a.children.size(); ++i) {
+			if (!SamePrefabNodeT18(a.children[i], b.children[i], findPath)) return false;
+		}
+		return true;
+	}
+
+
+	/** T18 (b): 2 つの LevelData が同じか(名前・entities・subLevels の path / loadOnStart / インラインを再帰で) */
+	bool SameLevelDataT18(const aq::level::LevelData* a, const aq::level::LevelData* b, const FindPathT18& findPath)
+	{
+		if (a == nullptr || b == nullptr) return a == b;
+		if (a->name != b->name || a->entities.size() != b->entities.size() || a->subLevels.size() != b->subLevels.size()) return false;
+		for (size_t i = 0; i < a->entities.size(); ++i) {
+			if (!SamePrefabNodeT18(a->entities[i], b->entities[i], findPath)) return false;
+		}
+		for (size_t i = 0; i < a->subLevels.size(); ++i) {
+			const aq::level::SubLevelRef& subA = a->subLevels[i];
+			const aq::level::SubLevelRef& subB = b->subLevels[i];
+			if (subA.path != subB.path || subA.loadOnStart != subB.loadOnStart) return false;
+			if (!SameLevelDataT18(subA.inlineData.get(), subB.inlineData.get(), findPath)) return false;
+		}
+		return true;
+	}
+
+
+	/** 試験の AssetDatabase で引く版 */
+	FindPathT18 FindPathOfT18(const editor::AssetDatabase& database)
+	{
+		return [&database](const std::string& guid) { return database.FindPath(guid); };
+	}
+
+
 	/**
-	 * T18 (a) アセット GUID の仕組み(E13a。全構成)
+	 * T18 (b) remapAssetRefsPtr(AssetRefRemapVisitor): 登録済みの全型(LevelStream を含む)で、FieldPath + Asset(kind) のキーだけが
+	 * 書き換えられ、ほかのキーは変わらない。文字列のキーに試験用のパスを入れた実体で、書き換え関数が値の前に印を付ける
+	 */
+	void RunAssetRefRemapTest(TestResults& results)
+	{
+		const std::string name = "T18 (b) remapAssetRefsPtr";
+
+		// FieldPath + Asset(kind) のキー(設計書 E13 の「現状」の 10 コンポーネント・18 フィールド)
+		const std::map<std::string, std::vector<std::string>> expectedKeys = {
+			{ "StaticMesh",          { "model", "texture" } },
+			{ "SkeletalMesh",        { "model", "texture" } },
+			{ "Decal",               { "texture" } },
+			{ "InstancedStaticMesh", { "mesh", "texture" } },
+			{ "Ocean",               { "normalMap1", "normalMap2" } },
+			{ "Terrain",             { "heightmap", "layer0", "layer1", "layer2", "splatmap" } },
+			{ "ParticleEmitter",     { "particle" } },
+			{ "Spawner",             { "prefab" } },
+			{ "LevelStream",         { "level" } },
+			{ "AudioSource",         { "clip" } },
+		};
+
+		const ComponentRegistry& registry = ComponentRegistry::Get();
+		std::map<std::string, std::vector<std::string>> actualKeys;
+		for (const auto& [type, meta] : registry.GetAll()) {
+			if (meta.typeName == nullptr || !meta.serializePtr || !meta.deserializePtr) continue;
+			const std::string typeName = meta.typeName;
+			if (!meta.remapAssetRefsPtr) {
+				// Reflect 化されていない(専用のシリアライズの)Animation だけが持たない
+				if (typeName != ANIMATION_TYPE_NAME) ReportT18(results, name + " " + typeName, false, "remapAssetRefsPtr が無い");
+				continue;
+			}
+
+			// 文字列のキーに試験用のパスを入れる(deserializePtr はロードしない)
+			JsonValue defaults;
+			{
+				AlignedStorage storage(type);
+				meta.serializePtr(storage.Get(), defaults);
+			}
+			JsonValue init = JsonValue::MakeObject();
+			for (const auto& [key, value] : defaults.GetObject()) {
+				init.Set(key, value.IsString() ? JsonValue("Assets/T18/" + key + ".bin") : value);
+			}
+			AlignedStorage  storage = MakeInstance(type, meta, &init);
+			const JsonValue before  = Serialize(meta, storage);
+
+			int  calls       = 0;
+			bool noneKind    = false;
+			const aq::ecs::AssetRefRemapFn remap = [&calls, &noneKind](std::string& value, const aq::ecs::AssetKind kind)
+				{
+					++calls;
+					if (kind == aq::ecs::AssetKind::None) noneKind = true;
+					value = "remapped:" + value;
+					return true;
+				};
+			const bool      changed = meta.remapAssetRefsPtr(storage.Get(), remap);
+			const JsonValue after   = Serialize(meta, storage);
+
+			// 変わったキーは「印 + 前の値」で、ほかのキーは同じ(キーの数も同じ)
+			bool        passed = before.GetObject().size() == after.GetObject().size();
+			std::string detail;
+			std::vector<std::string> changedKeys;
+			for (const auto& [key, value] : before.GetObject()) {
+				if (!after.Contains(key)) { passed = false; detail += " 消えたキー " + key; continue; }
+				if (JsonEqualsExact(value, after[key])) continue;
+				changedKeys.push_back(key);
+				if (!value.IsString() || !after[key].IsString() || after[key].AsString() != "remapped:" + value.AsString()) {
+					passed = false;
+					detail += " " + key + " [" + StringifyOneLine(after[key]) + "]";
+				}
+			}
+			std::sort(changedKeys.begin(), changedKeys.end());
+			passed = passed && static_cast<int>(changedKeys.size()) == calls && changed == (calls > 0) && !noneKind;
+			ReportT18(results, name + " " + typeName, passed,
+				"書き換え " + std::to_string(calls) + " 回 / 変わったキー " + std::to_string(changedKeys.size()) + detail);
+			actualKeys[typeName] = changedKeys;
+		}
+
+		// 書き換えられたキーが FieldPath + Asset(kind) のキーと一致する(LevelStream を含む)
+		for (const auto& [typeName, keys] : expectedKeys) {
+			const auto found = actualKeys.find(typeName);
+			std::string actual;
+			if (found != actualKeys.end()) {
+				for (const std::string& key : found->second) actual += " " + key;
+			}
+			ReportT18(results, name + " " + typeName + " のパスのキー", found != actualKeys.end() && found->second == keys,
+				found == actualKeys.end() ? "remapAssetRefsPtr を試せない" : "実際:" + actual);
+		}
+		// 期待の表に無い型は、パスのキーを持たない
+		for (const auto& [typeName, keys] : actualKeys) {
+			if (expectedKeys.count(typeName) > 0 || keys.empty()) continue;
+			ReportT18(results, name + " " + typeName + " に想定外のパスのキー", false, keys.front());
+		}
+	}
+
+
+	/**
+	 * T18 (b) 移行(Editor の AssetMigration.cpp を直接コンパイルする): 一時フォルダの Level / Prefab を移行し、
+	 * 直せるものだけが GUID になる・移行後の JSON を逆変換して作った LevelData が移行前と同じ・先頭のコメントと改行が残る・
+	 * BOM 付きは移行しない・登録されていない型とパス以外のキーはそのまま
+	 */
+	void RunAssetMigrationTest(TestResults& results, const std::filesystem::path& tempRoot)
+	{
+		namespace fs = std::filesystem;
+		const std::string name    = "T18 (b) AssetMigration";
+		const fs::path    root    = tempRoot / T18B_ROOT_DIR;
+		const std::string rootStr = root.generic_string();
+
+		const std::string mainText = std::string(T18B_LEVEL_COMMENT) + R"(
+{ "name": "Main",
+  "entities": [
+    { "name": "Hero", "components": {
+        "Transform": { "position": [0, 0, 0] },
+        "SkeletalMesh": { "model": "Assets/Models/Hero.fbx", "texture": "Assets/Textures/Missing.png" },
+        "Animation": { "clips": [ { "name": "Idle", "path": "Assets/Models/Hero.fbx#Idle" }, { "name": "Run", "path": "Assets/Animations/Run.tka" } ] },
+        ")" + T18B_UNKNOWN_TYPE + R"(": { "model": "Assets/Models/Hero.fbx" } } },
+    { "name": "BoxRef", "prefab": "../Prefabs/Box.prefab.json",
+      "overrides": { "components": { "AudioSource": { "clip": "Assets/Audio/Hit.wav" } },
+                     "children": [ { "name": "Added", "prefab": "../Prefabs/Sub/Inner.prefab.json" } ] } },
+    { "name": "Broken", "prefab": "../Prefabs/Nope.prefab.json" }
+  ],
+  "subLevels": [
+    { "level": "Sub.level.json", "loadOnStart": false },
+    { "level": { "name": "Inline", "entities": [ { "name": "InlineBox", "prefab": "../Prefabs/Box.prefab.json" } ] } }
+  ] }
+)";
+		const std::string boxText = std::string(T18B_PREFAB_COMMENT) + R"(
+{ "name": "Box", "components": { "Transform": { "position": [1, 2, 3] }, "AudioSource": { "clip": "Assets/Audio/Hit.wav" } },
+  "children": [ { "name": "Inner", "prefab": "Sub/Inner.prefab.json" } ] }
+)";
+		const std::string innerText = R"({ "name": "Inner", "components": { "Transform": { "position": [4, 5, 6] } } })";
+		const std::string subText   = R"({ "name": "Sub", "entities": [] })";
+		const std::string bomText   = std::string("\xEF\xBB\xBF") + R"({ "name": "Bom", "entities": [ { "name": "E", "prefab": "../Prefabs/Box.prefab.json" } ] })";
+		const std::string mainCrlf  = ToCrlfT18(mainText);
+
+		const bool wrote = WriteT18File(root / "Models" / "Hero.fbx", "fbx")
+			&& WriteT18File(root / "Animations" / "Run.tka", "tka")
+			&& WriteT18File(root / "Audio" / "Hit.wav", "wav")
+			&& WriteT18File(root / "Levels" / "Main.level.json", mainCrlf)
+			&& WriteT18File(root / "Levels" / "Sub.level.json", subText)
+			&& WriteT18File(root / "Levels" / "Bom.level.json", bomText)
+			&& WriteT18File(root / "Prefabs" / "Box.prefab.json", boxText)
+			&& WriteT18File(root / "Prefabs" / "Sub" / "Inner.prefab.json", innerText);
+		if (!wrote) { ReportT18(results, name, false, "試験用のファイルを書けない: " + rootStr); return; }
+
+		editor::AssetDatabase database(rootStr);
+		database.Refresh(false);
+		const std::string guidHero  = database.FindGuid("Assets/Models/Hero.fbx");
+		const std::string guidRun   = database.FindGuid("Assets/Animations/Run.tka");
+		const std::string guidHit   = database.FindGuid("Assets/Audio/Hit.wav");
+		const std::string guidBox   = database.FindGuid("Assets/Prefabs/Box.prefab.json");
+		const std::string guidInner = database.FindGuid("Assets/Prefabs/Sub/Inner.prefab.json");
+		const std::string guidSub   = database.FindGuid("Assets/Levels/Sub.level.json");
+		if (guidHero.empty() || guidRun.empty() || guidHit.empty() || guidBox.empty() || guidInner.empty() || guidSub.empty()) {
+			ReportT18(results, name, false, "試験用のアセットに GUID が無い");
+			return;
+		}
+
+		// 移行前の解決結果(ファイルはまだパスのまま)
+		const std::string levelsDir  = rootStr + "/Levels";
+		const std::string prefabsDir = rootStr + "/Prefabs";
+		const JsonValue   mainBefore = aq::util::JsonParser::ParseString(mainCrlf);
+		const JsonValue   boxBefore  = aq::util::JsonParser::ParseString(boxText);
+		const std::shared_ptr<const aq::level::LevelData> levelBefore  = aq::level::LevelSerializer::FromJson(mainBefore, levelsDir.c_str());
+		const aq::ecs::Prefab                             prefabBefore = aq::ecs::PrefabSerializer::FromJson(boxBefore, prefabsDir.c_str());
+
+		// 移行
+		const auto findGuid = [&database](const std::string& path) { return database.FindGuid(path); };
+		const editor::AssetMigrationResult result = editor::AssetMigration::MigrateFolder(rootStr, findGuid);
+		editor::AssetMigration::LogResult(result);
+
+		const auto findFile = [&result](const std::string& suffix) -> const editor::AssetMigrationFileResult*
+			{
+				for (const editor::AssetMigrationFileResult& file : result.files) {
+					if (file.path.size() >= suffix.size() && file.path.compare(file.path.size() - suffix.size(), suffix.size(), suffix) == 0) return &file;
+				}
+				return nullptr;
+			};
+		const editor::AssetMigrationFileResult* mainResult  = findFile("/Levels/Main.level.json");
+		const editor::AssetMigrationFileResult* subResult   = findFile("/Levels/Sub.level.json");
+		const editor::AssetMigrationFileResult* bomResult   = findFile("/Levels/Bom.level.json");
+		const editor::AssetMigrationFileResult* boxResult   = findFile("/Prefabs/Box.prefab.json");
+		const editor::AssetMigrationFileResult* innerResult = findFile("/Prefabs/Sub/Inner.prefab.json");
+		ReportT18(results, name + " 対象のファイル", result.files.size() == 5 && mainResult && subResult && bomResult && boxResult && innerResult,
+			std::to_string(result.files.size()) + " ファイル");
+		if (!mainResult || !subResult || !bomResult || !boxResult || !innerResult) return;
+
+		// Main: 直せる 8 つ(SkeletalMesh の model・クリップ 2・参照ノード・override のコンポーネント・足した子・サブ Level・インラインの参照ノード)
+		// が GUID になり、壊れた 2 つ(テクスチャ・Prefab)は残って報告される
+		const std::vector<std::string> expectedUnresolved = { "Assets/Textures/Missing.png", "../Prefabs/Nope.prefab.json" };
+		std::vector<std::string> unresolved = mainResult->unresolved;
+		std::sort(unresolved.begin(), unresolved.end());
+		std::vector<std::string> expectedSorted = expectedUnresolved;
+		std::sort(expectedSorted.begin(), expectedSorted.end());
+		ReportT18(results, name + " Main の件数", mainResult->written && !mainResult->failed && mainResult->converted == 8 && unresolved == expectedSorted,
+			"converted " + std::to_string(mainResult->converted) + " / unresolved " + std::to_string(mainResult->unresolved.size()));
+
+		const std::string mainAfterText = ReadT18Text(root / "Levels" / "Main.level.json");
+		const JsonValue   mainAfter     = aq::util::JsonParser::ParseString(mainAfterText);
+		const JsonValue&  hero          = mainAfter["entities"][0]["components"];
+		const JsonValue&  boxRef        = mainAfter["entities"][1];
+		const bool componentsPassed =
+			hero["SkeletalMesh"]["model"].AsString() == guidHero
+			&& hero["SkeletalMesh"]["texture"].AsString() == "Assets/Textures/Missing.png"
+			&& hero["SkeletalMesh"].GetObject().size() == 2   // 既定値のキーは増えない
+			&& JsonEqualsExact(hero["Transform"], mainBefore["entities"][0]["components"]["Transform"])
+			&& JsonEqualsExact(hero[T18B_UNKNOWN_TYPE], mainBefore["entities"][0]["components"][T18B_UNKNOWN_TYPE])
+			&& boxRef["overrides"]["components"]["AudioSource"]["clip"].AsString() == guidHit
+			&& boxRef["overrides"]["components"]["AudioSource"].GetObject().size() == 1;   // override の部分的な JSON のまま
+		ReportT18(results, name + " コンポーネントのパスのフィールド", componentsPassed, StringifyOneLine(hero));
+		const JsonValue& clips = hero["Animation"]["clips"];
+		ReportT18(results, name + " Animation のクリップ", clips.Size() == 2 && clips[0]["path"].AsString() == guidHero + "#Idle"
+			&& clips[1]["path"].AsString() == guidRun && clips[0]["name"].AsString() == "Idle", StringifyOneLine(clips));
+		ReportT18(results, name + " 参照ノード・足した子・壊れた参照", boxRef["prefab"].AsString() == guidBox
+			&& boxRef["overrides"]["children"][0]["prefab"].AsString() == guidInner
+			&& mainAfter["entities"][2]["prefab"].AsString() == "../Prefabs/Nope.prefab.json", StringifyOneLine(boxRef));
+		const JsonValue& subLevels = mainAfter["subLevels"];
+		ReportT18(results, name + " サブ Level", subLevels[0]["level"].AsString() == guidSub && !subLevels[0]["loadOnStart"].AsBool(true)
+			&& subLevels[1]["level"]["entities"][0]["prefab"].AsString() == guidBox, StringifyOneLine(subLevels));
+
+		// Box(Prefab): コンポーネントと子の参照が GUID に
+		const JsonValue boxAfter = ReadT18Json(root / "Prefabs" / "Box.prefab.json");
+		ReportT18(results, name + " Prefab", boxResult->written && boxResult->converted == 2 && boxResult->unresolved.empty()
+			&& boxAfter["components"]["AudioSource"]["clip"].AsString() == guidHit && boxAfter["children"][0]["prefab"].AsString() == guidInner,
+			"converted " + std::to_string(boxResult->converted));
+
+		// 直すものが無いファイルは書かない
+		ReportT18(results, name + " 直すものが無いファイルは書かない", !subResult->written && !innerResult->written
+			&& ReadT18Text(root / "Levels" / "Sub.level.json") == subText && ReadT18Text(root / "Prefabs" / "Sub" / "Inner.prefab.json") == innerText, "");
+
+		// BOM 付きは移行せず、報告される
+		ReportT18(results, name + " BOM 付きは移行しない", bomResult->skippedBom && !bomResult->written && result.SkippedBomCount() == 1
+			&& ReadT18Text(root / "Levels" / "Bom.level.json") == bomText, "skippedBom " + std::to_string(bomResult->skippedBom));
+
+		// 先頭のコメントと改行(Main は CRLF、Box は LF)が残る
+		const std::string boxAfterText = ReadT18Text(root / "Prefabs" / "Box.prefab.json");
+		ReportT18(results, name + " CRLF と先頭のコメント", mainAfterText.rfind(std::string(T18B_LEVEL_COMMENT) + "\r\n", 0) == 0 && HasOnlyCrlfT18(mainAfterText),
+			mainAfterText.substr(0, 40));
+		ReportT18(results, name + " LF と先頭のコメント", boxAfterText.rfind(std::string(T18B_PREFAB_COMMENT) + "\n", 0) == 0
+			&& boxAfterText.find('\r') == std::string::npos, boxAfterText.substr(0, 40));
+
+		// 同値性: 移行後の JSON を同じ RemapReferences で GUID → パスに戻し、作った LevelData が移行前と同じ。
+		// ディスクの Box も移行済み(子が GUID)なので、試験の表(絶対パス)を実行時のマニフェストにして解決させる
+		{
+			std::string absManifest = ReadT18Text(root / editor::AssetDatabase::MANIFEST_NAME);
+			for (size_t pos = absManifest.find("\"Assets/"); pos != std::string::npos; pos = absManifest.find("\"Assets/", pos + 1)) {
+				absManifest.replace(pos + 1, std::char_traits<char>::length("Assets"), rootStr);
+			}
+			const fs::path absManifestPath = tempRoot / "MigrateAbsManifest.json";
+			if (!WriteT18File(absManifestPath, absManifest) || !aq::res::AssetManifest::LoadFromFile(absManifestPath.string())) {
+				ReportT18(results, name + " 同値性", false, "試験の表を読めない");
+				return;
+			}
+		}
+		const auto findPath = [&database](const std::string& guid) { return database.FindPath(guid); };
+
+		JsonValue mainReversed = mainAfter;
+		const int mainBack = editor::AssetMigration::RemapReferences(mainReversed, editor::AssetMigration::MakeToPathReplacer("Assets/Levels", findPath));
+		ReportT18(results, name + " 逆変換で元の JSON に戻る(Level)", mainBack == 8 && JsonEqualsExact(mainReversed, mainBefore),
+			"戻した数 " + std::to_string(mainBack));
+		const std::shared_ptr<const aq::level::LevelData> levelAfter = aq::level::LevelSerializer::FromJson(mainReversed, levelsDir.c_str());
+		ReportT18(results, name + " 同値性(LevelData)", levelBefore && levelAfter && levelBefore->entities.size() == 3
+			&& SameLevelDataT18(levelBefore.get(), levelAfter.get(), FindPathOfT18(database)), levelAfter ? "違う" : "解決できない");
+
+		JsonValue boxReversed = boxAfter;
+		const int boxBack = editor::AssetMigration::RemapReferences(boxReversed, editor::AssetMigration::MakeToPathReplacer("Assets/Prefabs", findPath));
+		const aq::ecs::Prefab prefabAfter = aq::ecs::PrefabSerializer::FromJson(boxReversed, prefabsDir.c_str());
+		ReportT18(results, name + " 同値性(Prefab)", boxBack == 2 && JsonEqualsExact(boxReversed, boxBefore) && prefabBefore.IsValid() && prefabAfter.IsValid()
+			&& SamePrefabNodeT18(prefabBefore.Data()->root, prefabAfter.Data()->root, FindPathOfT18(database)), "戻した数 " + std::to_string(boxBack));
+
+		// もう一度移行しても何も書かない(GUID は触れない。直せないものは同じく報告)
+		const editor::AssetMigrationResult again = editor::AssetMigration::MigrateFolder(rootStr, findGuid);
+		ReportT18(results, name + " 2 回目は何も書かない", again.WrittenCount() == 0 && again.ConvertedCount() == 0 && again.UnresolvedCount() == 2
+			&& again.FailedCount() == 0, "written " + std::to_string(again.WrittenCount()) + " / unresolved " + std::to_string(again.UnresolvedCount()));
+	}
+
+
+	/**
+	 * T18 (b) 実データの移行(--assets があるとき): --assets の .level.json / .prefab.json を一時フォルダへ写して移行し、
+	 * 移行前と移行後の JSON を実データのマニフェスト(--assets の AssetManifest.json)で解決した LevelData / Prefab が同じこと。
+	 * --assets のファイルは書き換えない。直せない参照は件数と値を出す(実データの壊れた参照は FAIL にしない)
+	 */
+	void RunAssetMigrationRealDataTest(TestResults& results, const std::filesystem::path& tempRoot, const std::string& assetsPath)
+	{
+		namespace fs = std::filesystem;
+		const std::string name = "T18 (b) 実データの移行";
+		if (assetsPath.empty()) {
+			std::printf("        %s: --assets が無いので行わない\n", name.c_str());
+			return;
+		}
+
+		std::error_code ec;
+		const fs::path source   = fs::absolute(fs::path(assetsPath), ec);
+		const fs::path manifest = source / editor::AssetDatabase::MANIFEST_NAME;
+		if (!aq::res::AssetManifest::LoadFromFile(manifest.string())) {
+			ReportT18(results, name, false, "実データのマニフェストを読めない: " + manifest.generic_string());
+			return;
+		}
+
+		// 写す(Level と Prefab だけ。フォルダの形は保つ)
+		const fs::path copyRoot = tempRoot / "RealAssets";
+		std::vector<std::string> relatives;
+		for (fs::recursive_directory_iterator it(source, ec), end; !ec && it != end; it.increment(ec)) {
+			const std::string fileName = it->path().filename().string();
+			if (!it->is_regular_file()) continue;
+			const bool isTarget = (fileName.size() > 11 && fileName.compare(fileName.size() - 11, 11, ".level.json") == 0)
+			                   || (fileName.size() > 12 && fileName.compare(fileName.size() - 12, 12, ".prefab.json") == 0);
+			if (!isTarget) continue;
+			const std::string relative = fs::relative(it->path(), source).generic_string();
+			fs::create_directories((copyRoot / relative).parent_path(), ec);
+			fs::copy_file(it->path(), copyRoot / relative, fs::copy_options::overwrite_existing, ec);
+			relatives.push_back(relative);
+		}
+		std::sort(relatives.begin(), relatives.end());
+		std::vector<std::string> sourceTexts;
+		for (const std::string& relative : relatives) sourceTexts.push_back(ReadT18Text(source / relative));
+
+		const FindPathT18 findPath = [](const std::string& guid) { return aq::res::AssetManifest::FindPath(guid); };
+		const editor::AssetMigrationResult migrated = editor::AssetMigration::MigrateFolder(copyRoot.generic_string(),
+			[](const std::string& path) { return aq::res::AssetManifest::FindGuid(path); });
+		ReportT18(results, name + " 失敗・BOM が無い", migrated.FailedCount() == 0 && migrated.SkippedBomCount() == 0 && migrated.files.size() == relatives.size(),
+			"files " + std::to_string(migrated.files.size()) + " / failed " + std::to_string(migrated.FailedCount()));
+		std::printf("        %s: %zu ファイル、GUID に直した参照 %d、書いたファイル %d、直せない参照 %d\n", name.c_str(),
+			relatives.size(), migrated.ConvertedCount(), migrated.WrittenCount(), migrated.UnresolvedCount());
+		for (const editor::AssetMigrationFileResult& file : migrated.files) {
+			for (const std::string& value : file.unresolved) {
+				std::printf("          直せない: %s: %s\n", file.path.c_str(), value.c_str());
+			}
+		}
+
+		// 移行前と移行後を、同じ基準フォルダ("Assets/<フォルダ>")で解決して比べる
+		for (const std::string& relative : relatives) {
+			const size_t      slash   = relative.find_last_of('/');
+			const std::string baseDir = (slash == std::string::npos) ? std::string("Assets") : "Assets/" + relative.substr(0, slash);
+			const JsonValue   before  = ReadT18Json(source / relative);
+			const JsonValue   after   = ReadT18Json(copyRoot / relative);
+			const std::string label   = name + " 同値性 " + relative;
+			if (relative.find(".prefab.json") != std::string::npos) {
+				const aq::ecs::Prefab prefabBefore = aq::ecs::PrefabSerializer::FromJson(before, baseDir.c_str());
+				const aq::ecs::Prefab prefabAfter  = aq::ecs::PrefabSerializer::FromJson(after, baseDir.c_str());
+				ReportT18(results, label, prefabBefore.IsValid() && prefabAfter.IsValid()
+					&& SamePrefabNodeT18(prefabBefore.Data()->root, prefabAfter.Data()->root, findPath), "違う");
+			} else {
+				const std::shared_ptr<const aq::level::LevelData> levelBefore = aq::level::LevelSerializer::FromJson(before, baseDir.c_str());
+				const std::shared_ptr<const aq::level::LevelData> levelAfter  = aq::level::LevelSerializer::FromJson(after, baseDir.c_str());
+				ReportT18(results, label, levelBefore && levelAfter && SameLevelDataT18(levelBefore.get(), levelAfter.get(), findPath),
+					levelBefore && levelAfter ? "違う" : "解決できない");
+			}
+		}
+
+		// 元のファイルは書き換えていない(写しだけを移行した)
+		bool sourceUnchanged = true;
+		for (size_t i = 0; i < relatives.size(); ++i) {
+			sourceUnchanged = sourceUnchanged && ReadT18Text(source / relatives[i]) == sourceTexts[i];
+		}
+		ReportT18(results, name + " --assets は変わらない", sourceUnchanged, "");
+	}
+
+
+#ifdef AQ_DEBUG_IMGUI
+	/** T18 (b) PrefabAuthoring: 参照は GUID があれば GUID(MakeReference)、GUID の参照は付け替えない(RebaseReference) */
+	void RunAssetGuidAuthoringTest(TestResults& results)
+	{
+		const std::string name = "T18 (b) PrefabAuthoring";
+		const std::string guid(T18_GUID_BOX);
+		ReportT18(results, name + " MakeReference GUID", editor::PrefabAuthoring::MakeReference("Assets/Levels", "Assets/Prefabs/X.prefab.json", guid) == guid,
+			editor::PrefabAuthoring::MakeReference("Assets/Levels", "Assets/Prefabs/X.prefab.json", guid));
+		ReportT18(results, name + " MakeReference パス", editor::PrefabAuthoring::MakeReference("Assets/Levels", "Assets/Prefabs/X.prefab.json", "")
+			== "../Prefabs/X.prefab.json", editor::PrefabAuthoring::MakeReference("Assets/Levels", "Assets/Prefabs/X.prefab.json", ""));
+		ReportT18(results, name + " RebaseReference は GUID を付け替えない",
+			editor::PrefabAuthoring::RebaseReference(guid, "Assets/Levels", "Assets/Other") == guid
+			&& editor::PrefabAuthoring::RebaseReference(guid + "#x", "Assets/Levels", "Assets/Other") == guid + "#x",
+			editor::PrefabAuthoring::RebaseReference(guid, "Assets/Levels", "Assets/Other"));
+	}
+#endif
+
+
+	/**
+	 * T18 (a) アセット GUID の仕組み(E13a。全構成)と (b) エディタが GUID で書く・既存データの移行(E13b。PrefabAuthoring だけ Debug)
 	 *
 	 * 一時フォルダ(ReflectionTest_T18。終わりに消す)に試験用のマニフェストとファイルを書いて試す。
 	 * 表に無い GUID の解決はコンテンツ基点を引く(Engine::Get() を使う)ので、T8 と同じく Engine を Create だけする。
 	 * 最後にグローバルのマニフェストを既定のファイルから読み直して元に戻す(Reload)
 	 */
-	void RunAssetGuidTests(TestResults& results)
+	void RunAssetGuidTests(TestResults& results, const std::string& assetsPath)
 	{
 		namespace fs = std::filesystem;
 
@@ -7295,6 +7789,14 @@ namespace
 		RunAssetGuidResourceTest(results, tempRoot);
 		RunAssetGuidJoinPathTest(results, tempRoot);
 		RunAssetDatabaseTest(results, tempRoot);
+
+		// (b)(E13b)
+		RunAssetRefRemapTest(results);
+		RunAssetMigrationTest(results, tempRoot);
+		RunAssetMigrationRealDataTest(results, tempRoot, assetsPath);
+#ifdef AQ_DEBUG_IMGUI
+		RunAssetGuidAuthoringTest(results);
+#endif
 
 		aq::res::AssetManifest::Reload();
 		fs::remove_all(tempRoot, ec);
@@ -7358,7 +7860,7 @@ namespace
 #else
 		std::printf("        T17 (a) / (b) / (c): AQ_DEBUG_IMGUI が無い構成(Release)なので行わない(LevelEditModel が無い)\n");
 #endif
-		RunAssetGuidTests(results);
+		RunAssetGuidTests(results, options.assetsPath);
 
 		std::printf("[selftest] PASS %u / FAIL %u / XFAIL %u / XPASS %u\n",
 			results.passCount, results.failCount, results.xfailCount, results.xpassCount);
@@ -7369,6 +7871,9 @@ namespace
 
 int main(int argc, char** argv)
 {
+	// 標準出力をバッファしない(パイプやファイルへ出しているときに落ちても、どこまで進んだかが残るように)
+	setvbuf(stdout, nullptr, _IONBF, 0);
+
 	Options options;
 	if (!ParseArgs(argc, argv, options) || !options.selfTest) {
 		PrintUsage();

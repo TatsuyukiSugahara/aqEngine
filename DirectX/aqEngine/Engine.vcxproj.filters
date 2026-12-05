@@ -1066,6 +1066,12 @@
     <ClInclude Include="ECS\JsonFieldVisitor.h">
       <Filter>ECS</Filter>
     </ClInclude>
+    <ClInclude Include="ECS\AssetRefRemapVisitor.h">
+      <Filter>ECS</Filter>
+    </ClInclude>
+    <ClInclude Include="ECS\ComponentReflectFns.h">
+      <Filter>ECS</Filter>
+    </ClInclude>
     <ClInclude Include="ECS\FieldAttr.h">
       <Filter>ECS</Filter>
     </ClInclude>

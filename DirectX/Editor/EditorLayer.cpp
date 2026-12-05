@@ -97,6 +97,8 @@ namespace editor
 		DrawMainMenuBar();
 		// File メニューのモーダルと Ctrl+S(メニューバーの外の ID の階層で開く)
 		levelFileMenu_.DrawPopups(editorContext_);
+		// Assets メニューの確認のモーダル(同じくメニューバーの外の ID の階層で開く)
+		contentBrowserPanel_.DrawPopups(editorContext_);
 		// Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z(Ctrl+S と同じく、どのウィンドウにフォーカスがあっても効かせる)
 		editMenu_.HandleShortcuts(editorContext_);
 
@@ -321,6 +323,7 @@ namespace editor
 
 		levelFileMenu_.DrawMenu(editorContext_);
 		editMenu_.DrawMenu(editorContext_);
+		contentBrowserPanel_.DrawAssetsMenu();
 		DrawWindowMenu();
 		ImGui::Separator();
 		DrawPlayToolbar();
