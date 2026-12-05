@@ -29,7 +29,10 @@ namespace aq
 		 * (サンドボックスでは番兵を遡れないため。UWP のパッケージ install
 		 * フォルダ、macOS の Contents/Resources、iOS のバンドル、Android の展開先)。
 		 * Win32 は nullptr を返すので、カレントディレクトリから親へ番兵
-		 * (`aqEngine/Assets`)を探す。
+		 * (`aqEngine/Assets`、またはエンジンをサブモジュール `Engine/` に置くゲームの
+		 * リポジトリの `Engine/aqEngine/Assets`)を探す。
+		 * 後者のとき `"aqEngine/..."` のパスは `<基点>/Engine/aqEngine/...` へも解決される
+		 * (設計書/リポジトリ分離設計.md §4.4)。
 		 *
 		 * ワーカースレッドから並列に呼ばれる([07_リソース管理設計.md] §5)ため、
 		 * C++11 のスレッドセーフな static 初期化で算出する。

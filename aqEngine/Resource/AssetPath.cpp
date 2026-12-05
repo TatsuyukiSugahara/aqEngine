@@ -28,6 +28,17 @@ namespace aq
 
 
 			/**
+			 * ゲームのリポジトリ(エンジンをサブモジュール `Engine/` に置く構成)での番兵。
+			 *
+			 * 開発ツリーでは基点の下にエンジンが `Engine/aqEngine/...` として入る。
+			 * 配布物(.app / UWP の install など)は従来どおり基点直下に `aqEngine/Assets` を置くので、
+			 * こちらは開発ツリー専用の第 2 の形。設計書/リポジトリ分離設計.md §4.4。
+			 */
+			static constexpr const char* ENGINE_SUBMODULE_DIR = "Engine";
+			static constexpr const char* CONTENT_SENTINEL_PATH_IN_SUBMODULE = "Engine/aqEngine/Assets";
+
+
+			/**
 			 * `"Assets/..."` を組み立てるときのゲームルート名(既定 `"Game"`)。
 			 *
 			 * `SetGameRootName()` が Engine の初期化中に 1 度だけ書き、以降は
@@ -40,7 +51,11 @@ namespace aq
 			bool HasContentSentinel(const std::filesystem::path& dir)
 			{
 				std::error_code ec;
-				return std::filesystem::exists(dir / CONTENT_SENTINEL_PATH, ec) && !ec;
+				if (std::filesystem::exists(dir / CONTENT_SENTINEL_PATH, ec) && !ec) {
+					return true;
+				}
+				ec.clear();
+				return std::filesystem::exists(dir / CONTENT_SENTINEL_PATH_IN_SUBMODULE, ec) && !ec;
 			}
 
 
@@ -188,6 +203,11 @@ namespace aq
 				PushUniquePath(candidates, (root / g_gameRootName / normalized).generic_string());
 			} else {
 				PushUniquePath(candidates, (root / normalized).generic_string());
+				if (normalized.rfind("aqEngine/", 0) == 0) {
+					// ゲームのリポジトリでは、エンジンが基点の下の Engine/ に入っている
+					// (サブモジュール)。基点直下の形を先に試し、無ければこちらを見る。
+					PushUniquePath(candidates, (root / ENGINE_SUBMODULE_DIR / normalized).generic_string());
+				}
 			}
 			PushExtensionCaseVariants(candidates);
 		}
