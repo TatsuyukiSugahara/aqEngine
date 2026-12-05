@@ -26,8 +26,39 @@ namespace aq
 			static constexpr char SUB_ASSET_SEPARATOR = '#';
 
 
-			/** GUID → パスの表 */
-			using GuidTable = std::unordered_map<std::string, std::string>;
+			/**
+			 * マニフェストの表(GUID → パスと、その逆引き)
+			 *
+			 * 逆引きは正引きと同じ写しの中に持つ(差し替えのたびに一緒に作る)ので、
+			 * 正引きと逆引きが別の版を指すことは無い。
+			 */
+			struct GuidTable
+			{
+				/** GUID → パス(マニフェストに書かれたまま) */
+				std::unordered_map<std::string, std::string> pathOf;
+				/** 正規化したパス → GUID(NormalizeManifestPath をかけたパスがキー) */
+				std::unordered_map<std::string, std::string> guidOf;
+			};
+
+
+			/**
+			 * 逆引きのキーにするためにパスを正規化する
+			 *
+			 * ResourceManager のキーと同じ規則(区切りの `\` を `/` に、先頭の `./` を除く)。大小文字は区別する。
+			 */
+			std::string NormalizeManifestPath(const std::string_view path)
+			{
+				std::string normalized(path);
+				for (char& c : normalized) {
+					if (c == '\\') {
+						c = '/';
+					}
+				}
+				if (normalized.compare(0, 2, "./") == 0) {
+					normalized.erase(0, 2);
+				}
+				return normalized;
+			}
 
 
 			/**
@@ -86,7 +117,10 @@ namespace aq
 						++skipped;
 						continue;
 					}
-					table->emplace(guid, path.AsString());
+					table->pathOf.emplace(guid, path.AsString());
+					// 同じパスに GUID が 2 つあるのは壊れたマニフェスト。逆引きは先に読んだほうを残す
+					// (unordered_map の走査順なので、どちらが残るかは決まらない。エディタは重複を書かない)
+					table->guidOf.emplace(NormalizeManifestPath(path.AsString()), guid);
 				}
 				if (skipped > 0) {
 					aq::StartupMarkf("[asset] マニフェストの不正な項目を %u 件読み飛ばしました: %s",
@@ -125,6 +159,18 @@ namespace aq
 					if (g_table) {
 						return g_table;
 					}
+				}
+
+				// Engine ができる前は読まない(空の表を返し、覚えない)。マニフェストの読み込みはパスの解決で
+				// コンテンツ基点を求め、その中で Engine::Get() を使うので、Engine の無い道具や試験から
+				// 引かれると落ちる。FindContentRoot は初回の結果を固定するので、そちらで逃がすこともしない
+				if (!aq::Engine::IsCreated()) {
+					static const std::shared_ptr<const GuidTable> empty = []()
+						{
+							aq::memory::ScopedPersistentAlloc persistent;   // プロセス終了まで残る
+							return std::make_shared<const GuidTable>();
+						}();
+					return empty;
 				}
 
 				std::shared_ptr<const GuidTable> loaded;
@@ -229,8 +275,20 @@ namespace aq
 			}
 
 			const std::shared_ptr<const GuidTable> table = AcquireTable();
-			const auto found = table->find(std::string(guid));
-			return (found != table->end()) ? found->second : std::string();
+			const auto found = table->pathOf.find(std::string(guid));
+			return (found != table->pathOf.end()) ? found->second : std::string();
+		}
+
+
+		std::string AssetManifest::FindGuid(const std::string_view path)
+		{
+			if (path.empty()) {
+				return std::string();
+			}
+
+			const std::shared_ptr<const GuidTable> table = AcquireTable();
+			const auto found = table->guidOf.find(NormalizeManifestPath(path));
+			return (found != table->guidOf.end()) ? found->second : std::string();
 		}
 	}
 }

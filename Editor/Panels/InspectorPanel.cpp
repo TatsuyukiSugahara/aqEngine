@@ -11,6 +11,7 @@
 #include "ECS/ImGuiEditEventVisitor.h"   // FieldEditEvent / FieldItemRect
 #include "ECS/SceneHierarchySystem.h"
 #include "Level/LevelEditModel.h"
+#include "Resource/AssetManifest.h"
 #include <imgui/imgui.h>
 #include <algorithm>
 #include <cstdio>
@@ -79,6 +80,31 @@ namespace editor
 			if (!meta.addable || meta.typeName == nullptr) return false;
 			if (!meta.serializePtr || !meta.deserializePtr) return false;
 			return !HasComponent(node, type);
+		}
+
+
+		/**
+		 * 参照ノードの Prefab の行(読み取り専用)。GUID なら解決したパスを出し、ツールチップに GUID。
+		 * マニフェストに無い GUID は赤で Missing (<guid>)。パスならそのまま(設計書/エディタ/E13_アセットGUID.md 4.)
+		 */
+		void DrawPrefabReferenceRow(const std::string& prefabRef)
+		{
+			if (!aq::res::IsAssetGuidReference(prefabRef)) {
+				ImGui::LabelText("Prefab", "%s", prefabRef.c_str());
+				return;
+			}
+
+			const std::string resolved = aq::res::ResolveAssetReference(prefabRef);
+			if (resolved == prefabRef) {
+				ImGui::PushStyleColor(ImGuiCol_Text, ERROR_TEXT_COLOR);
+				ImGui::LabelText("Prefab", "Missing (%s)", prefabRef.c_str());
+				ImGui::PopStyleColor();
+			} else {
+				ImGui::LabelText("Prefab", "%s", resolved.c_str());
+			}
+			if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+				ImGui::SetTooltip("GUID: %s", prefabRef.c_str());
+			}
 		}
 	}
 
@@ -198,7 +224,7 @@ namespace editor
 		}
 		if (isReference) {
 			// 参照先の差し替えはまだ作っていないので、読み取り専用で出す
-			ImGui::LabelText("Prefab", "%s", node.prefabRef.c_str());
+			DrawPrefabReferenceRow(node.prefabRef);
 			// 参照ノード全体の Revert All は、この見出しの右クリックに出す(写しが今のノードのものになってから。仮想の子には出さない)
 			if (!isVirtual && isCurrent && !resolveFailed_) {
 				DrawReferenceContext(context, nodeId);

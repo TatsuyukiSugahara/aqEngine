@@ -4,6 +4,7 @@
 #include "Math/Matrix.h"
 #include "FieldAttr.h"
 #include "Editor/AssetDragDrop.h"
+#include "Resource/AssetManifest.h"
 #include <imgui/imgui.h>
 #include <algorithm>
 #include <cfloat>
@@ -200,11 +201,167 @@ namespace aq
 			}
 
 
+			/**
+			 * アセットの参照の表示(設計書/エディタ/E13_アセットGUID.md 4.)
+			 *
+			 * 値が GUID の参照("<guid>" / "<guid>#<サブアセット>")なら、マニフェストで解決したパスを出す。
+			 * マニフェストに無い GUID は `Missing (<値>)` を出す。値がパスならそのまま出す。
+			 */
+			struct AssetRefDisplay
+			{
+				/** 入力欄に出す文字列 */
+				std::string text;
+				/** 値が GUID の参照か */
+				bool        isGuid  = false;
+				/** マニフェストに無い GUID か */
+				bool        missing = false;
+			};
+
+
+			/** Missing の文字の色 */
+			inline ImVec4 MissingAssetColor()
+			{
+				return ImVec4(1.0f, 0.35f, 0.35f, 1.0f);
+			}
+
+
+			inline AssetRefDisplay MakeAssetRefDisplay(const std::string& value)
+			{
+				AssetRefDisplay display;
+				if (!aq::res::IsAssetGuidReference(value))
+				{
+					display.text = value;
+					return display;
+				}
+
+				// GUID の参照は「32 文字の GUID」か「GUID + '#…'」なので、'#' の前が GUID
+				display.isGuid = true;
+				const size_t      separator = value.find('#');
+				const std::string path      = aq::res::AssetManifest::FindPath(std::string_view(value).substr(0, separator));
+				if (path.empty())
+				{
+					display.missing = true;
+					display.text    = "Missing (" + value + ")";
+					return display;
+				}
+				display.text = (separator == std::string::npos) ? path : path + value.substr(separator);
+				return display;
+			}
+
+
+			/**
+			 * アセットのパスのフィールド(attr.asset != None)の入力(設計書/エディタ/E13_アセットGUID.md 4.)
+			 *
+			 * 表示は MakeAssetRefDisplay。値が GUID ならツールチップに GUID を出す。
+			 * ドロップは荷物の GUID を値にする(GUID が無い荷物はパス)。手入力を Enter で確定したときは、
+			 * マニフェストで GUID に直せれば GUID を値にする(直せなければ入力のまま)。
+			 * 表示の文字列のまま Enter しても値は変えない(Missing の表示や解決したパスを値にしないため)。
+			 */
+			inline bool DrawAssetPath(const char* label, std::string& value, const FieldAttr& attr, ItemInfo* item)
+			{
+				const AssetRefDisplay display = MakeAssetRefDisplay(value);
+
+				ImGui::BeginDisabled(attr.readOnly);
+				char buf[512];
+				// snprintf は切り詰めても必ず NUL 終端する。
+				snprintf(buf, sizeof(buf), "%s", display.text.c_str());
+				if (display.missing)
+					ImGui::PushStyleColor(ImGuiCol_Text, MissingAssetColor());
+				const bool committed = ImGui::InputText(
+					label, buf, sizeof(buf), ImGuiInputTextFlags_EnterReturnsTrue);
+				if (display.missing)
+					ImGui::PopStyleColor();
+				CaptureItem(item);
+
+				// コンテンツブラウザからのドラッグのドロップ先(設計 7.10 節 3)。readOnly のときは付けない。
+				std::string droppedPath;
+				std::string droppedGuid;
+				bool        hasDropped = false;
+				if (!attr.readOnly && ImGui::BeginDragDropTarget())
+				{
+					hasDropped = aq::editor::AcceptAssetDragPayload(attr.asset, droppedPath, droppedGuid);
+					ImGui::EndDragDropTarget();
+				}
+
+				if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
+				{
+					// 「Press Enter to apply」に、GUID と属性のツールチップを改行して続ける。
+					std::string tip = "Press Enter to apply";
+					if (display.isGuid)
+					{
+						tip += "\nGUID: ";
+						tip += value;
+					}
+					if (attr.tooltip)
+					{
+						tip += "\n";
+						tip += attr.tooltip;
+					}
+					ImGui::SetTooltip("%s", tip.c_str());
+				}
+				ImGui::EndDisabled();
+
+				if (hasDropped)
+				{
+					const std::string& next = droppedGuid.empty() ? droppedPath : droppedGuid;
+					if (next == value) return false;
+					value = next;
+					return true;
+				}
+
+				if (!committed || display.text == buf) return false;
+				std::string       next = buf;
+				const std::string guid = aq::res::AssetManifest::FindGuid(next);
+				if (!guid.empty())
+					next = guid;
+				if (next == value) return false;
+				value = std::move(next);
+				return true;
+			}
+
+
+			/**
+			 * 入力のたびに値を変える参照の欄(Level エディタの Prefab Ref・サブ Level のファイル。設計書/エディタ/E13_アセットGUID.md 4.)
+			 *
+			 * 表示は MakeAssetRefDisplay(GUID なら解決したパス、ツールチップに GUID、無い GUID は赤で Missing)。
+			 * 入力した文字列がマニフェストで GUID に直せれば GUID を、直せなければ入力のままを値にする。
+			 * 値が変わったら true。Enter を待たないのは、元の欄(InputText をそのまま値にする)の操作感を変えないため。
+			 */
+			inline bool InputAssetReference(const char* label, std::string& value)
+			{
+				const AssetRefDisplay display = MakeAssetRefDisplay(value);
+
+				char buf[512];
+				// snprintf は切り詰めても必ず NUL 終端する。
+				snprintf(buf, sizeof(buf), "%s", display.text.c_str());
+				if (display.missing)
+					ImGui::PushStyleColor(ImGuiCol_Text, MissingAssetColor());
+				const bool edited = ImGui::InputText(label, buf, sizeof(buf));
+				if (display.missing)
+					ImGui::PopStyleColor();
+				if (display.isGuid && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+					ImGui::SetTooltip("GUID: %s", value.c_str());
+
+				if (!edited) return false;
+				std::string       next = buf;
+				const std::string guid = aq::res::AssetManifest::FindGuid(next);
+				if (!guid.empty())
+					next = guid;
+				if (next == value) return false;
+				value = std::move(next);
+				return true;
+			}
+
+
 			// 文字列入力（パスと、パス以外の文字列で共有）。Enter で確定し、かつ値が変わったときだけ
 			// value を書き換えて true を返す（同じ値の Enter では false。設計 6.4 節 3）。
 			// 編集中はウィジェット内部バッファが保持するため、毎フレーム value を渡しても問題ない。
+			// アセットのパス（attr.asset != None）は DrawAssetPath に任せる（GUID の表示と書き込み）。
 			inline bool DrawString(const char* label, std::string& value, const FieldAttr& attr, ItemInfo* item = nullptr)
 			{
+				if (attr.asset != AssetKind::None)
+					return DrawAssetPath(label, value, attr, item);
+
 				ImGui::BeginDisabled(attr.readOnly);
 				char buf[512];
 				// snprintf は切り詰めても必ず NUL 終端する。
@@ -212,16 +369,6 @@ namespace aq
 				const bool committed = ImGui::InputText(
 					label, buf, sizeof(buf), ImGuiInputTextFlags_EnterReturnsTrue);
 				CaptureItem(item);
-
-				// アセットのパスのフィールドは、コンテンツブラウザからのドラッグのドロップ先にする(設計 7.10 節 3)。
-				// readOnly のときは付けない。受けたパスが今の値と違うときだけ、Enter で確定したのと同じ扱いにする。
-				std::string dropped;
-				bool        hasDropped = false;
-				if (attr.asset != AssetKind::None && !attr.readOnly && ImGui::BeginDragDropTarget())
-				{
-					hasDropped = aq::editor::AcceptAssetDragPayload(attr.asset, dropped) && dropped != value;
-					ImGui::EndDragDropTarget();
-				}
 
 				if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
 				{
@@ -232,12 +379,6 @@ namespace aq
 						ImGui::SetTooltip("Press Enter to apply");
 				}
 				ImGui::EndDisabled();
-
-				if (hasDropped)
-				{
-					value = dropped;
-					return true;
-				}
 
 				if (!committed || value == buf) return false;
 				value = buf;

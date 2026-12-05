@@ -56,6 +56,9 @@ namespace editor
 		/** 次のフレームの先頭で木を読み直す */
 		bool isRefreshRequested_ = false;
 
+		/** 次の DrawPopups で参照の GUID への移行の確認を開く */
+		bool openConvertPopup_ = false;
+
 		/** ウィンドウを出すか */
 		bool isOpen_ = true;
 
@@ -69,6 +72,12 @@ namespace editor
 
 		/** Level を開く要求を取り出す。要求が無ければ空文字列。取り出したら要求は空になる */
 		std::string TakeOpenLevelRequest();
+
+		/** メインメニューバーの Assets メニュー(Convert References to GUID)。Edit のときだけ選べる */
+		void DrawAssetsMenu();
+
+		/** Assets メニューのモーダル(メニューバーの外の ID の階層で、毎フレーム呼ぶ) */
+		void DrawPopups(EditorContext& context);
 
 
 	public:
@@ -104,6 +113,15 @@ namespace editor
 
 		/** ファイルのダブルクリック(.level.json は Edit のときだけ要求を作る。.prefab.json は Prefab エディタで開く) */
 		void OnFileDoubleClicked(const AssetEntry& entry);
+
+		/**
+		 * 参照の GUID への移行の確認のモーダル(設計書/エディタ/E13_アセットGUID.md 4.)。
+		 * Level エディタが dirty なら行わせない。Prefab エディタのファイルは移行の後に読み直す(未保存の内容は捨てる)。Play / Pause になったら閉じる
+		 */
+		void DrawConvertPopup(EditorContext& context);
+
+		/** 移行を行い、結果を Console へ出し、開いている Level と Prefab エディタのファイルを読み直す */
+		void ConvertReferencesToGuid(EditorContext& context);
 
 		/** 右クリックのメニュー(Copy Path) */
 		void DrawCopyPathMenu(const std::string& path);

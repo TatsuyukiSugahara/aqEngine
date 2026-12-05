@@ -2,6 +2,7 @@
 #ifdef AQ_DEBUG_IMGUI
 #include "PrefabEditNodeOps.h"
 #include "ComponentRegistry.h"
+#include "ImGuiFieldVisitor.h"   // fieldwidget::InputAssetReference(Prefab Ref の欄)
 #include "Editor/AssetDragDrop.h"
 #include <imgui/imgui.h>
 
@@ -510,14 +511,9 @@ namespace aq
 				node.name = nameBuf;
 			}
 
-			// Prefab 参照（非空 = 参照ノード。実体はロード時に参照先から解決・変更が反映される）
-			{
-				char refBuf[260];
-				std::snprintf(refBuf, sizeof(refBuf), "%s", node.prefabRef.c_str());
-				if (ImGui::InputText("Prefab Ref", refBuf, sizeof(refBuf))) {
-					node.prefabRef = refBuf;
-				}
-			}
+			// Prefab 参照（非空 = 参照ノード。実体はロード時に参照先から解決・変更が反映される）。
+			// 表示は解決したパス、マニフェストで GUID に直せる入力は GUID で持つ（設計書/エディタ/E13_アセットGUID.md 4.）
+			fieldwidget::InputAssetReference("Prefab Ref", node.prefabRef);
 
 			ImGui::Separator();
 

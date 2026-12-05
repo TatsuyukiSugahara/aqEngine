@@ -2,6 +2,7 @@
 #include "Level/LevelComponentRegistry.h"
 #include "Level/LevelComponents.h"
 #include "ECS/ComponentRegistry.h"
+#include "ECS/ComponentReflectFns.h"
 #include "ECS/EntityContext.h"
 #include "ECS/JsonFieldVisitor.h"
 #ifdef AQ_DEBUG_IMGUI
@@ -17,8 +18,9 @@ namespace aq
 			ecs::ComponentRegistry& registry = ecs::ComponentRegistry::Get();
 
 			// --- LevelStreamComponent ---
-			// SpawnerComponent と同じ流儀（typeName / serialize / deserialize / Inspector）。
-			// 型消去エディタ（FillReflectPtrFns）対応は L7 で追加する。
+			// SpawnerComponent と同じ流儀（typeName / serialize / deserialize / Inspector + FillReflectPtrFns）。
+			// 型消去の serializePtr / deserializePtr / drawEditPtr / remapAssetRefsPtr は FillReflectPtrFns が埋める
+			// （設計書/エディタ/E13_アセットGUID.md 4.）。エンティティ経路の serialize / deserialize は今までどおり。
 			{
 				ecs::ComponentMeta meta;
 				meta.displayName = "Level Stream";
@@ -56,6 +58,7 @@ namespace aq
 					comp->Reflect(visitor);
 				};
 				meta.remove = [](ecs::EntityHandle h) { ecs::EntityContext::Get().RemoveComponent<LevelStreamComponent>(h); };
+				ecs::FillReflectPtrFns<LevelStreamComponent>(meta);
 				registry.Register(ecs::TypeInfo::Create<LevelStreamComponent>(), std::move(meta));
 			}
 		}

@@ -118,6 +118,12 @@ namespace aq
 		 */
 		bool OpenPrefabEditor(const std::string& path);
 
+		/** Prefab エディタが持っているファイル(Save が書くパス。表示・非表示に関係なく)。持っていない・Prefab エディタが無いときは空 */
+		std::string GetPrefabEditorHeldFile() const;
+
+		/** Prefab エディタが持っているファイルをディスクから読み直す(表示は変えない)。持っていない・読めないときは false */
+		bool ReloadPrefabEditorHeldFile();
+
 		/** メイン描画のレンダラ */
 		inline rendering::Renderer& GetRenderer() { return renderer_; }
 		/** レンダースレッド(オフスクリーン Submit 用) */

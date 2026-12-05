@@ -3,6 +3,7 @@
 #include "ECS/EntityContext.h"
 #include "Util/SimpleJson.h"
 #ifdef AQ_DEBUG_IMGUI
+#include "ECS/ImGuiFieldVisitor.h"   // fieldwidget::MakeAssetRefDisplay(クリップのパスの表示)
 #include <imgui/imgui.h>
 #endif
 
@@ -11,6 +12,32 @@ namespace aq
 {
 	namespace ecs
 	{
+#ifdef AQ_DEBUG_IMGUI
+		namespace
+		{
+			/**
+			 * クリップのパスを GUID の参照に直す(設計書/エディタ/E13_アセットGUID.md 4.)
+			 *
+			 * `"x.fbx#クリップ"` は `"<guid>#クリップ"` に、`.tka` のパスは `"<guid>"` にする。
+			 * 既に GUID の参照か、`#` の前のパスがマニフェストに無ければそのまま返す。
+			 */
+			std::string ToClipReference(const std::string& path)
+			{
+				if (path.empty() || aq::res::IsAssetGuidReference(path)) {
+					return path;
+				}
+
+				const size_t      separator = path.find('#');
+				const std::string guid      = aq::res::AssetManifest::FindGuid(std::string_view(path).substr(0, separator));
+				if (guid.empty()) {
+					return path;
+				}
+				return (separator == std::string::npos) ? guid : guid + path.substr(separator);
+			}
+		}
+#endif
+
+
 		AnimationComponent::AnimationComponent()
 			: currentHashKey_(0)
 			, currentTime_(0.0f)
@@ -102,7 +129,8 @@ namespace aq
 
 			// --- FBX 内クリップの候補表示 (SkeletalMesh のモデルが .fbx のとき) ---
 			// model が GUID でも判定できるよう、マニフェストのパスへ直してから拡張子を見る (設計書/エディタ/E13_アセットGUID.md 2.)。
-			// 足すクリップのパスは元の model の文字列 + "#クリップ名" のまま (GUID なら "<guid>#クリップ名")。
+			// 足すクリップのパスは元の model の文字列 + "#クリップ名" を ToClipReference で GUID の参照に直したもの
+			// (model が GUID ならそのまま "<guid>#クリップ名"、パスでもマニフェストにあれば "<guid>#クリップ名")。
 			const std::string resolvedModelPath = aq::res::ResolveAssetReference(fbxModelPath);
 			// 拡張子を大文字小文字問わず判定 (ASCII 前提で |32 して小文字化)。
 			bool isFbx = false;
@@ -128,12 +156,12 @@ namespace aq
 					ImGui::PushID(clip.c_str());
 					if (ImGui::SmallButton(exists ? "added" : "add"))
 					{
-						if (!exists) AddAnimation(clip.c_str(), (fbxModelPath + "#" + clip).c_str());
+						if (!exists) AddAnimation(clip.c_str(), ToClipReference(fbxModelPath + "#" + clip).c_str());
 					}
 					ImGui::SameLine();
 					if (ImGui::SmallButton("play"))   // 未登録なら登録してから再生
 					{
-						if (!exists) AddAnimation(clip.c_str(), (fbxModelPath + "#" + clip).c_str());
+						if (!exists) AddAnimation(clip.c_str(), ToClipReference(fbxModelPath + "#" + clip).c_str());
 						Play(h, true);
 					}
 					ImGui::SameLine();
@@ -161,13 +189,21 @@ namespace aq
 				ImGui::TextUnformatted(label);
 				ImGui::SameLine();
 
+				// 表示は解決したパス(GUID ならツールチップに GUID、無い GUID は赤で Missing)。
+				// 確定した入力は GUID の参照に直せれば直す。表示のまま Enter しても値は変えない(Missing の表示を値にしないため)
+				const fieldwidget::AssetRefDisplay display = fieldwidget::MakeAssetRefDisplay(kv.second.path);
 				char buf[512];
 				// snprintf は切り詰めても必ず NUL 終端する。
-				snprintf(buf, sizeof(buf), "%s", kv.second.path.c_str());
+				snprintf(buf, sizeof(buf), "%s", display.text.c_str());
 				ImGui::SetNextItemWidth(220.0f);
-				if (ImGui::InputText("##path", buf, sizeof(buf), ImGuiInputTextFlags_EnterReturnsTrue))
+				if (display.missing) ImGui::PushStyleColor(ImGuiCol_Text, fieldwidget::MissingAssetColor());
+				const bool committed = ImGui::InputText("##path", buf, sizeof(buf), ImGuiInputTextFlags_EnterReturnsTrue);
+				if (display.missing) ImGui::PopStyleColor();
+				if (display.isGuid && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+					ImGui::SetTooltip("GUID: %s", kv.second.path.c_str());
+				if (committed && display.text != buf)
 				{
-					kv.second.path          = buf;
+					kv.second.path          = ToClipReference(buf);
 					kv.second.loadRequested = false;   // 次 Update で再ロード
 				}
 				ImGui::SameLine();
@@ -184,7 +220,7 @@ namespace aq
 			ImGui::InputText("path##add", newPath, sizeof(newPath));
 			if (ImGui::Button("+ Add Clip") && newName[0] != '\0')
 			{
-				AddAnimation(newName, newPath);
+				AddAnimation(newName, ToClipReference(newPath).c_str());
 				newName[0] = '\0';
 				newPath[0] = '\0';
 			}

@@ -59,6 +59,18 @@ namespace aq
 			 */
 			bool OpenFile(const std::string& path);
 
+			/**
+			 * Save が書くファイルのパス(編集中の木があるときの入力欄のパス)。木が無ければ空。
+			 * ウィンドウの表示・非表示に関係なく返す(閉じても木は残るため。設計書/エディタ/E13_アセットGUID.md 4.)
+			 */
+			std::string GetHeldFilePath() const;
+
+			/**
+			 * GetHeldFilePath のファイルをディスクから読み直す(表示は変えない)。木が無い・読めないときは false(ログに理由)。
+			 * 参照の移行の後に、古い参照の木で上書き保存されないようにするために使う
+			 */
+			bool ReloadHeldFile();
+
 		private:
 			void DrawTree(PrefabEditNode* node, int depth);
 			void DrawInspector();

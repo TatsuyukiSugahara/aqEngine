@@ -441,14 +441,46 @@ namespace aq
 			return ofs.good();
 		}
 
-		bool JsonSerializer::WriteFileAtomic(const char* path, const JsonValue& v, std::string_view leadingComments)
+		bool JsonSerializer::WriteFileAtomic(const char* path, const JsonValue& v, std::string_view leadingComments,
+		                                     const JsonNewline newline)
 		{
 			namespace fs = std::filesystem;
 			if (path == nullptr) return false;
 
 			// 書き込み中に落ちても元のファイルが壊れないよう、一時ファイルに書いてから置き換える
 			const std::string tempPath = std::string(path) + ".tmp";
-			if (!WriteFile(tempPath.c_str(), v, leadingComments)) {
+			bool              written  = false;
+			if (newline == JsonNewline::CRLF) {
+				// 先頭のコメントは読んだファイルの改行(CRLF か LF)のままなので、一度 LF にそろえてから CRLF にする。
+				// Stringify は文字列の中の改行を \n にエスケープするので、生の LF は行の区切りだけ
+				std::string lf;
+				lf.reserve(leadingComments.size() + 1024);
+				lf.append(leadingComments);
+				lf += Stringify(v);
+
+				std::string crlf;
+				crlf.reserve(lf.size() + lf.size() / 16);
+				for (size_t i = 0; i < lf.size(); ++i) {
+					const char c = lf[i];
+					if (c == '\r' && i + 1 < lf.size() && lf[i + 1] == '\n') {
+						continue;   // CRLF の CR は、続く LF のところで付け直す
+					}
+					if (c == '\n') {
+						crlf += '\r';
+					}
+					crlf += c;
+				}
+
+				// バイナリで開く(テキストモードだと Windows では LF の前にさらに CR が足される)
+				std::ofstream ofs(tempPath, std::ios::out | std::ios::trunc | std::ios::binary);
+				if (ofs.is_open()) {
+					ofs << crlf;
+					written = ofs.good();
+				}
+			} else {
+				written = WriteFile(tempPath.c_str(), v, leadingComments);
+			}
+			if (!written) {
 				std::error_code removeError;
 				fs::remove(fs::path(tempPath), removeError);
 				return false;

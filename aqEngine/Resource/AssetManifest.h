@@ -77,6 +77,14 @@ namespace aq
 
 			/** GUID のパスを返す。GUID でないか表に無ければ空 */
 			static std::string FindPath(std::string_view guid);
+
+			/**
+			 * パスの GUID を返す(FindPath の逆引き)。表に無ければ空
+			 *
+			 * 区切りの `\` を `/` にし、先頭の `./` を除いてから、マニフェストのパス(同じく正規化したもの)と比べる。
+			 * 大小文字は区別する。`"<パス>#<サブアセット>"` は分けないので、呼び出し側で `#` の前だけを渡す。
+			 */
+			static std::string FindGuid(std::string_view path);
 		};
 	}
 }

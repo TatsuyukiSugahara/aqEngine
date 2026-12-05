@@ -2,6 +2,7 @@
 #include "TypeInfo.h"
 #include "Entity.h"
 #include "Util/SimpleJson.h"
+#include "AssetRefRemapVisitor.h"     // ComponentMeta::remapAssetRefsPtr の AssetRefRemapFn
 #include <functional>
 #include <vector>
 #include <utility>
@@ -45,6 +46,10 @@ namespace aq
 			std::function<void(void*, util::JsonValue&)>             serializePtr;
 			std::function<void(void*, const util::JsonValue&)>       deserializePtr;
 			std::function<void(void*)>                              drawInspectorPtr;  // AQ_DEBUG_IMGUI のみ
+			// アセットのパスのフィールド（FieldPath かつ attr.asset != None）だけを関数で書き換える。
+			// どれか書き換えたら true。Reflect 化済みコンポーネントのみ設定（FillReflectPtrFns）。
+			// 既存の参照の GUID への移行に使う（設計書/エディタ/E13_アセットGUID.md 4.）。常時コンパイル。
+			std::function<bool(void*, const AssetRefRemapFn&)>      remapAssetRefsPtr;
 
 			// --- 公開情報（エディタのインスペクター用・エディタ全体設計 6.4 節 4）---
 			// 削除の可否は remove == nullptr のまま使う（別のフラグは持たない）。
@@ -91,5 +96,8 @@ namespace aq
 			std::vector<std::pair<TypeInfo, ComponentMeta>> entries_;
 			bool coreRegistered_ = false;
 		};
+
+		// 型消去の関数を一括設定する FillReflectPtrFns<T> は ComponentReflectFns.h にある
+		// (ImGui の Visitor を含むので、登録する .cpp だけが読む)
 	}
 }

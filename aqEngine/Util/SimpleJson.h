@@ -128,6 +128,14 @@ namespace aq
 		};
 
 
+		// ファイルに書くときの改行(JsonSerializer::WriteFileAtomic)
+		enum class JsonNewline
+		{
+			LF,
+			CRLF,
+		};
+
+
 		// JsonValue を JSON 文字列に変換するシリアライザー
 		class JsonSerializer
 		{
@@ -143,7 +151,10 @@ namespace aq
 
 			// WriteFile と同じ内容を、path + ".tmp" に書いてから path へ rename で置き換える(書き込みの途中で落ちても元のファイルが壊れない)。
 			// 失敗したら一時ファイルを消して false(path は変えない)。path は実際に書くファイルのパス(アセットパスの解決はしない)。
-			static bool WriteFileAtomic(const char* path, const JsonValue& v, std::string_view leadingComments);
+			// newline が CRLF なら、先頭のコメントを含めてファイル全体の改行を CRLF にする(LF は WriteFile と同じ。
+			// 読んだファイルの改行を保って書き直すため。設計書/エディタ/E13_アセットGUID.md 4.)。
+			static bool WriteFileAtomic(const char* path, const JsonValue& v, std::string_view leadingComments,
+			                            JsonNewline newline = JsonNewline::LF);
 		};
 
 	} // namespace util

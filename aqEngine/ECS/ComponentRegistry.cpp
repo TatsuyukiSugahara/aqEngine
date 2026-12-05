@@ -1,5 +1,6 @@
 #include "aq.h"
 #include "ComponentRegistry.h"
+#include "ComponentReflectFns.h"
 #include "JsonFieldVisitor.h"
 #include "EntityContext.h"
 #include "Component/TerrainComponent.h"
@@ -34,47 +35,8 @@ namespace aq
 			static constexpr const char* CATEGORY_AUDIO     = "Audio";
 			static constexpr const char* CATEGORY_GAMEPLAY  = "Gameplay";
 
-
-			// Reflect 化済みコンポーネント T に対し、型消去 void* 版の serialize/deserialize/drawInspector/drawEdit を
-			// 一括設定する（Prefab エディタ用・設計 §6.2/§6.3、エディタのインスペクター用・エディタ全体設計 6.4 節 4）。
-			// Reflect を単一の真実として共有する。
-			template <typename T>
-			void FillReflectPtrFns(ComponentMeta& meta)
-			{
-				meta.serializePtr = [](void* p, util::JsonValue& out)
-				{
-					JsonWriteVisitor visitor;
-					static_cast<T*>(p)->Reflect(visitor);
-					out = std::move(visitor.obj);
-				};
-				meta.deserializePtr = [](void* p, const util::JsonValue& in)
-				{
-					JsonReadVisitor visitor(in);
-					static_cast<T*>(p)->Reflect(visitor);
-				};
-#ifdef AQ_DEBUG_IMGUI
-				meta.drawInspectorPtr = [](void* p)
-				{
-					ImGuiFieldVisitor visitor;
-					static_cast<T*>(p)->Reflect(visitor);
-				};
-				meta.drawEditPtr = [](void* p, std::vector<FieldEditEvent>& out, std::vector<FieldItemRect>* outRects)
-				{
-					ImGuiEditEventVisitor visitor;
-					// 矩形は要るときだけ記録する（nullptr なら今までと同じ）
-					visitor.recordItemRects = (outRects != nullptr);
-					static_cast<T*>(p)->Reflect(visitor);
-					for (FieldEditEvent& ev : visitor.events) {
-						out.push_back(std::move(ev));
-					}
-					if (outRects) {
-						for (FieldItemRect& rect : visitor.itemRects) {
-							outRects->push_back(std::move(rect));
-						}
-					}
-				};
-#endif
-			}
+			// 型消去の関数を一括設定する FillReflectPtrFns<T> は ComponentReflectFns.h にある
+			// (Level の LevelComponentRegistry.cpp からも使うため)。
 		}
 
 
