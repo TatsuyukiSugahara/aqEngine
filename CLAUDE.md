@@ -1,13 +1,14 @@
 # aqEngine / Game
 
-自作 C++ ゲームエンジン(`DirectX/aqEngine`)とゲーム(`DirectX/Game`)。
+自作 C++ ゲームエンジン(このリポジトリ。`aqEngine/`)。ゲームは別リポジトリで、このリポジトリを
+サブモジュール `Engine/` として取り込む(構成は `設計書/リポジトリ分離設計.md`)。
 Windows(D3D11/12・Vulkan・UWP)、Mac(Metal/Vulkan)、iOS、Android に対応する。
 
 ## 基本方針
 
 - 応答・コメント・コミットメッセージ・設計書は**日本語**。
-- **設計書が正本**。`DirectX/設計書/`(エンジン)と `DirectX/Game/Design/`(ゲーム)。
-  まず `DirectX/設計書/README.md` の読順と、関連する設計書の「到達点」節を読む。
+- **設計書が正本**。`設計書/`(エンジン)と、ゲーム側リポジトリの `Game/Design/`(ゲーム)。
+  まず `設計書/README.md` の読順と、関連する設計書の「到達点」節を読む。
   推測で設計せず、実コードを読んで書く。
 - Claude の memory(`~/.claude/`)はリポジトリに入れない。別 PC へ引き継ぐ知見は設計書へ書く。
 - 既存ファイルの**改行コードと BOM は保持する**(多くは LF だが、`aqEngine/aq.h` など
@@ -24,7 +25,7 @@ Windows(D3D11/12・Vulkan・UWP)、Mac(Metal/Vulkan)、iOS、Android に対応�
 - 発見したバグ・命名の澱みは README の「既知の課題」節に追記する(その場で直さない)。
 - Feature Level 等のプラットフォーム固有の具体値は該当プラットフォーム設計書に一元化し、
   他書は条件表記(例: FL11_0 未満)で参照する。
-- 置き場所: エンジン機能は `DirectX/設計書/`、ゲーム固有は `DirectX/Game/Design/<プロジェクト>/`。
+- 置き場所: エンジン機能は `設計書/`、ゲーム固有はゲーム側リポジトリの `Game/Design/<プロジェクト>/`。
 
 ## スキル(`.claude/skills/`)
 
@@ -42,7 +43,9 @@ Windows(D3D11/12・Vulkan・UWP)、Mac(Metal/Vulkan)、iOS、Android に対応�
 
 ## ビルド・実行の入口
 
-- Windows: `DirectX/DirectX.sln`(Visual Studio)。
-- Mac / iOS / Android: CMake(`DirectX/CMakeLists.txt`、`DirectX/Tools/SetupCMake/README.md`)。
+- Windows: `aqEngine.sln`(Visual Studio。エンジン単体)。新しい clone では NuGet の復元が要る
+  (`msbuild aqEngine.sln -t:Restore -p:RestorePackagesConfig=true`)。
+- CMake: `CMakeLists.txt`(エンジン単体。Sample と Tools を作る)。Mac / iOS / Android も CMake
+  (`Tools/SetupCMake/README.md`)。ゲーム側のルートは `cmake/AqEngineBuild.cmake` を include する。
   この Mac は Homebrew 無しで、実行前に環境スクリプトの source が要る(手順は memory の `mac-build-environment`)。
-- 移植ごとの手順と落とし穴は `DirectX/設計書/` の Mac / iOS / Android 移植設計を参照。
+- 移植ごとの手順と落とし穴は `設計書/` の Mac / iOS / Android 移植設計を参照。

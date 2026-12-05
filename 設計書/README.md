@@ -3,6 +3,11 @@
 aqEngine の概要設計、バックエンド詳細、データ仕様、移植記録を集約しています。
 実装コードから設計資料を分離し、技術レビュー時に分野別で追える構成にしています。
 
+> **パスの読み方**: 2026-12 に、エンジン(このリポジトリ)とゲームのリポジトリを分けた
+> ([リポジトリ分離設計](リポジトリ分離設計.md))。分離前に書かれた記述(過去の実施記録など)に残る
+> `DirectX/...` は、`DirectX/` を取り除いて読む(例: `DirectX/aqEngine/...` → `aqEngine/...`)。
+> `Game/...` はゲーム側のリポジトリ(エンジンは `Engine/` サブモジュールとして取り込まれる)にある。
+
 ## 推奨読順
 
 1. [ゲームアプリケーションコア設計](06_ゲームアプリケーションコア設計.md)
@@ -79,6 +84,7 @@ aqEngine の概要設計、バックエンド詳細、データ仕様、移植�
 
 | 資料 | 内容 |
 | --- | --- |
+| [リポジトリ分離設計](リポジトリ分離設計.md) | エンジン(このリポジトリ)とゲームのリポジトリを分ける設計。履歴の切り出し、MSBuild / CMake / アセット解決の契約、フェーズと各 PC での取得手順 |
 | [エンジン不足機能メモ](エンジン不足機能メモ.md) | 「エンジンに足りないもの」の一次メモ(2026-11-09)。構成からの推測が中心で未確認。既知の課題は README、持ち越しは各設計書へ誘導 |
 
 ## サウンド
@@ -287,6 +293,9 @@ aqEngine の概要設計、バックエンド詳細、データ仕様、移植�
 - (解決済 2026-12-02)**インスペクターでドラッグを右クリックで取り消すと、値は元のままなのに確定のコマンド(`Set Field`)が積まれた。**[ImGuiEditEventVisitor.h](../aqEngine/ECS/ImGuiEditEventVisitor.h) は操作中に値が変わると `STATE_CHANGED` を立て、操作が終わったときにこの印だけを見て Commit を出す。ImGui が右クリックの取り消し(`ShortcutsForCancel`)で値を戻しても Commit になり、Undo の履歴に変化の無い 1 件が入って dirty になる。実体ノード・参照ノードのどちらでも起きていた(エディタ E12 の Editor での確認で発見)。Visitor は操作の状態を ImGui の状態保存に int でしか持てず Begin の値をフレームをまたいで持てないので、Visitor ではなく [InspectorPanel.cpp](../Editor/Panels/InspectorPanel.cpp) で、Commit の値が控えた Begin の値と同じなら何も積まないようにした。
 - (2026-12-05 記録)**Editor のインスペクターの Animation は読み取り専用の JSON 表示なので、クリップの参照が GUID の文字列のまま見える。**アセット GUID(エディタ E13b)で `clips[].path` が `"<guid>#Idle"` になった。解決したパスで見えるのは、エンジンのデバッグ UI の欄(`AnimationComponent::DrawInspectorImGui`)だけ。直すなら、Editor のインスペクターでも Animation を編集できる形にし、その中で解決したパスを出す(エディタ/E13_アセットGUID.md「E13b の結果」)。
 - (2026-12-05 記録)**アセットの名前を変えても、`LevelManager` の読み込み済みのスロットは古いパスを持ち続ける。**エディタ E13c のファイル操作は、Registry と `ResourceManager` のキャッシュを消すが、`LevelManager` のスロット(`slot.path`、ファイル時刻による自動リロードの対象)は変えない。名前を変えた Level の自動リロードは、読み直すまで効かない(E13c のエンジン側の実装で気付いた)。
+- (2026-12-05 記録)**ゲーム 2 本(AquaDash / MagicDungeon)が同じ `GameModule` で絡んでいる。**リポジトリ分離の段階 2 で切り分ける([リポジトリ分離設計](リポジトリ分離設計.md) §1)。`Android/AndroidManifest.xml` の label が `AquaDash` で、ゲーム固有のものがエンジン側に残っている。`.claude/skills` のゲーム側へのコピー運用と、`vs-project-files` の `GameSources.props` の記述(ゲーム側の話)も段階 2 で整理する。
+- (2026-12-05 記録)**NuGet の復元先が `$(SolutionDir)packages` で、サブモジュール形では `Engine/packages` に入らない。**`Engine.vcxproj` の `..\packages\` の import は `Exists` 条件付きなので、復元されないと CppWinRT / directxtex_uwp が黙って外れ、UWP が壊れる。新しい clone では `msbuild aqEngine.sln -t:Restore -p:RestorePackagesConfig=true` が要る。ゲーム側の sln での扱いは段階 2 で確かめる。
+- (2026-12-05 記録)**Editor を含むビルド(`GameLogic` へのリンク)は、エンジン単体では検証できない。**`Editor.vcxproj` と `Editor/CMakeLists.txt` は `GameDir` / `AQ_GAME_DIR` に直したが、段階 1 では実際にビルドしていない([リポジトリ分離設計](リポジトリ分離設計.md) §7)。
 
 ## 文書管理方針
 

@@ -126,7 +126,7 @@ auto texture = aq::res::ResourceManager::Get()
 ```
 [asset] 見つかりません: Assets/Textures/mybox.png  (コンテンツ基点: .../DirectX)
 [asset]   候補 1/4: Assets/Textures/mybox.png
-[asset]   候補 2/4: .../DirectX/Sample/Assets/Textures/mybox.png
+[asset]   候補 2/4: .../Sample/Assets/Textures/mybox.png
 ```
 
 **候補 2 が自分の置いた場所になっているか**を見てください。

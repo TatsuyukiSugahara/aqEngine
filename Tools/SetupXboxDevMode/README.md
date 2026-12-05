@@ -4,7 +4,7 @@ aqEngine を **UWP(AppContainer)** としてビルド・パッケージ化し、
 で動かすための手順をまとめたフォルダです。
 
 主経路は **道A:UWP(GDK 不要・NDA なし・個人で着手可)**。設計の全体像は
-`DirectX/設計書/Xbox移植設計.md` / `Xbox_UWP移植_変更まとめ.md` を参照。
+`設計書/Xbox移植設計.md` / `Xbox_UWP移植_変更まとめ.md` を参照。
 
 ## 現在の到達点(2026-09-10 実測)
 
@@ -43,7 +43,7 @@ UWP では **CWD がパッケージの読み取り専用ルート**で、ゲー�
 | Visual Studio 2026(VS18)Community | ○ | **VS 2019 / VS 2022 は不要**(§1.2 参照) |
 | UWP C++ コンポーネント | ○ | `Microsoft.VisualStudio.ComponentGroup.UWP.VC.v143` |
 | Windows 11 SDK 10.0.22621.0 | ○ | vcxproj が `WindowsTargetPlatformVersion` で指定 |
-| NuGet パッケージ復元 | ○ | `DirectX/packages` は .gitignore 対象 |
+| NuGet パッケージ復元 | ○ | `packages` は .gitignore 対象 |
 | 自己署名証明書(.pfx) | ○ | `GameUWP_TemporaryKey.pfx` も .gitignore 対象 |
 | 開発者モード(Windows) | ○ | sideload に必要 |
 | GDK / GDKX / NDA / ID@Xbox | ✕ | 道A では不要 |
@@ -89,18 +89,18 @@ Get-ChildItem "C:\Program Files\Microsoft Visual Studio\18\Community\MSBuild\Mic
 
 ### 1.3 NuGet パッケージを復元する
 
-`DirectX/Game/packages.config` が要求するもの(`DirectX/packages` は .gitignore):
+`Game/packages.config`(ゲームのリポジトリ)が要求するもの(`packages` は .gitignore):
 
 | パッケージ | バージョン | 用途 |
 |---|---|---|
 | `directxtex_uwp` | 2026.5.8.1 | UWP は /MD 必須のため NuGet 版 DirectXTex を使う |
 | `Microsoft.Windows.CppWinRT` | 2.0.210312.4 | C++/WinRT |
 
-`DirectX/DirectX.sln` を Visual Studio で一度開けば自動復元される。CLI なら
+`DirectX.sln`(ゲームのリポジトリ)を Visual Studio で一度開けば自動復元される。CLI なら
 [nuget.org](https://www.nuget.org/downloads) の `nuget.exe` を取得して:
 
 ```powershell
-nuget restore Z:\Git\Test\DirectX\DirectX.sln
+nuget restore Z:\Git\<game>\DirectX.sln
 ```
 
 > 未復元だと `EnsureNuGetPackageBuildImports` ターゲットが
@@ -120,7 +120,7 @@ $cert = New-SelfSignedCertificate -Type Custom -Subject "CN=t-sugahara" `
 
 # パスワード無し pfx として書き出す(VS の一時キーと同じ扱い)
 $bytes = $cert.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Pfx, "")
-[System.IO.File]::WriteAllBytes("Z:\Git\Test\DirectX\Game\GameUWP_TemporaryKey.pfx", $bytes)
+[System.IO.File]::WriteAllBytes("Z:\Git\<game>\Game\GameUWP_TemporaryKey.pfx", $bytes)
 ```
 
 無いままビルドすると `APPX0104: 証明書ファイル 'GameUWP_TemporaryKey.pfx' が見つかりません` になる。
@@ -144,9 +144,9 @@ reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" `
 
 ```powershell
 $msbuild = "C:\Program Files\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\MSBuild.exe"
-$pkgdir  = "Z:\Git\Test\DirectX\x64\DebugXbox\AppPackages\"
+$pkgdir  = "Z:\Git\<game>\x64\DebugXbox\AppPackages\"
 
-& $msbuild "Z:\Git\Test\DirectX\DirectX.sln" `
+& $msbuild "Z:\Git\<game>\DirectX.sln" `
   /p:Configuration=DebugXbox /p:Platform=x64 `
   /p:GenerateAppxPackageOnBuild=true /p:UapAppxPackageBuildMode=SideloadOnly /p:AppxBundle=Never `
   "/p:AppxPackageDir=$pkgdir" `
@@ -163,7 +163,7 @@ x64\DebugXbox\AppPackages\GameUWP_0.1.0.0_x64_DebugXbox_Test\
 
 > ゲームアセットは vcxproj の `<None Include="Assets\**\*.*">`(ワイルドカード)で同梱されるため、
 > **アセットを追加しても vcxproj の編集は不要**。パッケージ内では `Game\Assets\...` に配置される
-> (ソースツリーの `DirectX/Game` を基点とする構造の再現)。
+> (ソースツリーの `Game`(ゲームのリポジトリ)を基点とする構造の再現)。
 
 ---
 
@@ -180,7 +180,7 @@ Start-Process powershell -Verb RunAs -Wait -ArgumentList "-NoProfile","-Command"
   "Import-Certificate -FilePath '$cer' -CertStoreLocation Cert:\LocalMachine\TrustedPeople"
 
 # インストール
-$base = "Z:\Git\Test\DirectX\x64\DebugXbox\AppPackages\GameUWP_0.1.0.0_x64_DebugXbox_Test"
+$base = "Z:\Git\<game>\x64\DebugXbox\AppPackages\GameUWP_0.1.0.0_x64_DebugXbox_Test"
 Add-AppxPackage -Path "$base\GameUWP_0.1.0.0_x64_DebugXbox.msix" `
                 -DependencyPath "$base\Dependencies\x64\Microsoft.VCLibs.x64.Debug.14.00.appx"
 
@@ -277,5 +277,5 @@ Dev Mode の UWP は **「App」分類だと約 1GB に制限**される。**「
 | `UWP.props` | UWP 構成の MSBuild プロパティ集(雛形) |
 | `Package.appxmanifest.template` | パッケージマニフェスト雛形 |
 
-> 実際に使われている構成は `DirectX/Game/GameUWP.vcxproj` と `DirectX/Game/Package.appxmanifest`。
+> 実際に使われている構成は `Game/GameUWP.vcxproj` と `Game/Package.appxmanifest`(いずれもゲームのリポジトリ)。
 > 上記 2 つは初期の雛形で、現行構成とは差がある。

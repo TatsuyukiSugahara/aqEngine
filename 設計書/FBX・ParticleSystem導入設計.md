@@ -235,8 +235,8 @@ ParticleSystem（ecs System）= CPU sim → ビルボード RenderItem → Rende
 
 - **`Engine.vcxproj` を単体で msbuild すると `DirectXTex\DirectXTex.h` が見つからず失敗する。**
   原因は依存欠落ではなく `$(SolutionDir)` 未定義（インクルードパスが `$(SolutionDir)ThirdParty`）。
-  実体は `ThirdParty/DirectXTex/` に同梱済み。**`DirectX.sln` をビルドする**か、
-  単体なら `/p:SolutionDir=<repo>\DirectX\` を渡すこと。
+  実体は `ThirdParty/DirectXTex/` に同梱済み。**`aqEngine.sln`(旧 `DirectX.sln`)をビルドする**こと。
+  (分離後の `Engine.vcxproj` は `EngineDir` を自分の位置から決めるので、単体でも `SolutionDir` は要らない。)
   （※旧版メモの「DirectXTex 未配置で失敗」は誤り。Debug/x64 フルビルドは通る。）
 - 新規 C++ ファイルは他の engine ファイルに合わせ **UTF-8 BOM 付き**（`.particle` は仕様 §2 で BOM なし）。
 

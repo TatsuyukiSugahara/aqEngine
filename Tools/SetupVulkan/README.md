@@ -14,7 +14,7 @@ PC を変えても再現できるようにするためのフォルダです。
    - 既に導入済みなら**検証のみ**行います。
    - 管理者昇格（UAC）と環境変数 `VULKAN_SDK` の設定が行われます。
 2. 終了後、**新しいコマンドプロンプト / Visual Studio を開き直す**（`VULKAN_SDK` を反映するため）。
-3. `DirectX/aqEngine/aq.h` を `#define ENGINE_GRAPHICS_VULKAN` に変更してリビルド。
+3. `aqEngine/aq.h` を `#define ENGINE_GRAPHICS_VULKAN` に変更してリビルド。
 
 > インストーラ exe（`vulkansdk-windows-X64-1.4.350.0.exe`, 約300MB）は
 > **GitHub の 100MB ファイル上限を超えるため git にはコミットしていません**（`.gitignore` 除外）。
@@ -30,7 +30,7 @@ PC を変えても再現できるようにするためのフォルダです。
 |---|---|---|
 | Vulkan ヘッダ / `vulkan-1.lib` | Vulkan SDK | vcxproj が `$(VULKAN_SDK)\Include` / `\Lib` を参照 |
 | `dxcompiler.dll`（実行時 HLSL→SPIR-V） | Vulkan SDK `Bin` | Game の **post-build が出力フォルダへ自動コピー** |
-| VMA / SPIRV-Reflect | リポジトリ同梱 | `DirectX/ThirdParty/{vma,spirv_reflect}` |
+| VMA / SPIRV-Reflect | リポジトリ同梱 | `ThirdParty/{vma,spirv_reflect}` |
 | 検証レイヤ（任意・Debug） | Vulkan SDK | コードが自動有効化、`vk_debug.log` に出力 |
 
 ## 実行（ビルド済み exe を別 PC で動かす場合）

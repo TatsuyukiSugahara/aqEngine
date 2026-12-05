@@ -187,15 +187,15 @@ Android アプリの実行主体は Java/Kotlin 側の Activity で、ネイテ�
   時点で導入すればよい)。
 
 ```
-DirectX/Android/
+Android/
 └─ AndroidManifest.xml           NativeActivity / android.app.lib_name = Game
 
-DirectX/Tools/PackageApk/
+Tools/PackageApk/
 ├─ package_apk.ps1               aapt2 link → lib/<abi>/*.so 追加 → zipalign → apksigner
 └─ README.md
 ```
 
-置き場所を `DirectX/` 配下にするのは、既存の `.sln` / vcxproj と干渉させないため。
+置き場所を専用のディレクトリにするのは、既存の `.sln` / vcxproj と干渉させないため(旧リポジトリでは `DirectX/` 配下、分離後はリポジトリ直下)。
 
 ### 2.4 ツールチェーン / ABI / API レベル
 
@@ -674,7 +674,7 @@ Null(何もしない `IPlatform`)で構わない。
 
 ### P1: 実機でクリア画面
 
-- `DirectX/Android/AndroidManifest.xml`(NativeActivity / Vulkan 1.3 要求 / 横向き固定)
+- `Android/AndroidManifest.xml`(NativeActivity / Vulkan 1.3 要求 / 横向き固定)
 - `Tools/PackageApk/`(aapt2 → zipalign → apksigner の APK 化。Gradle は使わない)
 - `Platform/Android/PlatformAndroid`(ウィンドウ待ち・イベントポンプ・ユーザーデータ基点)
 - `Game/Application/AndroidMain.cpp`(`android_main`)

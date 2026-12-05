@@ -282,6 +282,6 @@ adb: failed to install AquaDash-debug.apk:
   インストール時に展開される前提のため。`zipalign -p` のページ整列は非圧縮 `.so` 向けの
   指示なので、この構成では効いていない(将来 `extractNativeLibs="false"` にするなら
   `.so` を無圧縮で入れる方へ変える)。
-- **設計書とのずれ**: 設計書は `DirectX/Android/app/src/main/AndroidManifest.xml`(Gradle の
-  ディレクトリ構成)を想定しているが、Gradle を使わないので `DirectX/Android/AndroidManifest.xml`
+- **設計書とのずれ**: 設計書は `Android/app/src/main/AndroidManifest.xml`(Gradle の
+  ディレクトリ構成)を想定しているが、Gradle を使わないので `Android/AndroidManifest.xml`
   に 1 枚だけ置いている。

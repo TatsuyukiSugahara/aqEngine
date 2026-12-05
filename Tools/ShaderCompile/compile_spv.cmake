@@ -17,7 +17,7 @@
 #  使い方 A: 単体スクリプトとして実行する (-D は -P より前に置くこと)
 #
 #      cmake -D AQ_SPV_DXC=C:/VulkanSDK/1.4.350.0/Bin/dxc.exe \
-#            -P DirectX/Tools/ShaderCompile/compile_spv.cmake
+#            -P Tools/ShaderCompile/compile_spv.cmake
 #
 #  使い方 B: CMakeLists.txt から include して生成ターゲットを足す
 #
@@ -27,7 +27,7 @@
 #
 #  変数 (すべて任意。未指定なら既定値):
 #    AQ_SPV_DXC         dxc の実行ファイル。既定は $ENV{VULKAN_SDK} 配下 → PATH の順に探索
-#    AQ_SPV_SHADER_DIR  .fx の置き場。既定 <repo>/DirectX/aqEngine/Assets/Shader
+#    AQ_SPV_SHADER_DIR  .fx の置き場。既定 <repo>/aqEngine/Assets/Shader
 #    AQ_SPV_ENTRIES     エントリ一覧。既定 ${AQ_SPV_SHADER_DIR}/shader_entries.txt
 #    AQ_SPV_OUT_DIR     .spv の出力先。既定 ${AQ_SPV_SHADER_DIR}/spv
 #    AQ_SPV_ARGS_FILE   dxc 固定引数。既定 <このファイルの隣>/dxc_args.txt
@@ -178,7 +178,7 @@ endfunction()
 # ----------------------------------------------------------------------------
 macro(aq_spv_resolve_defaults)
 	if(NOT AQ_SPV_SHADER_DIR)
-		# Tools/ShaderCompile -> DirectX -> aqEngine/Assets/Shader
+		# Tools/ShaderCompile -> aqEngine/Assets/Shader
 		get_filename_component(AQ_SPV_SHADER_DIR "${AQ_SPV_LIST_DIR}/../../aqEngine/Assets/Shader" ABSOLUTE)
 	endif()
 	if(NOT AQ_SPV_ENTRIES)

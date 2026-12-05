@@ -9,7 +9,8 @@ rem
 rem  Arg1: font file path (.ttf / .otf)  [required]
 rem  Arg2: output folder name            [optional, defaults to font filename]
 rem
-rem Output: ..\..\DirectX\Game\Assets\Font\<output-name>\atlas.json / atlas.png
+rem Output: %AQ_GAME_DIR%\Assets\Font\<output-name>\atlas.json / atlas.png
+rem         (AQ_GAME_DIR unset: <engine root>\..\Game\Assets\Font)
 rem ============================================================
 
 if "%~1"=="" (
@@ -20,8 +21,8 @@ if "%~1"=="" (
     echo  Arg2 : output folder   (optional - defaults to font filename)
     echo.
     echo [Example]
-    echo  %~nx0 "C:\Git\Test\DirectX\Game\Assets\Font\MyFont.otf"
-    echo  %~nx0 "C:\Git\Test\DirectX\Game\Assets\Font\MyFont.otf" MyFont
+    echo  %~nx0 "C:\Git\<game>\Game\Assets\Font\MyFont.otf"
+    echo  %~nx0 "C:\Git\<game>\Game\Assets\Font\MyFont.otf" MyFont
     echo.
     exit /b 1
 )
@@ -40,7 +41,15 @@ if "%~2"=="" (
 )
 
 set TOOLS_DIR=%~dp0
-set ASSETS_FONT_DIR=%TOOLS_DIR%..\..\DirectX\Game\Assets\Font
+set ASSETS_FONT_DIR=%TOOLS_DIR%..\..\..\Game\Assets\Font
+if defined AQ_GAME_DIR set ASSETS_FONT_DIR=%AQ_GAME_DIR%\Assets\Font
+
+if not exist "%ASSETS_FONT_DIR%\" (
+    echo [ERROR] Output folder not found: %ASSETS_FONT_DIR%
+    echo         Set AQ_GAME_DIR to the game's Game folder ^(it must contain Assets\Font^),
+    echo         or place the engine as a submodule at ^<game^>\Engine.
+    exit /b 1
+)
 set CHARSET_FILE=%ASSETS_FONT_DIR%\charset.txt
 set OUTPUT_DIR=%ASSETS_FONT_DIR%\%OUTPUT_NAME%
 

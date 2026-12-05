@@ -61,18 +61,18 @@
 #  使い方(Game/CMakeLists.txt の aqBundleApp ターゲットから -P で叩く)
 #
 #      cmake -D AQ_PKG_BUNDLE_DIR=<...>/Game.app \
-#            -D AQ_PKG_ASSETS_DIR=<repo>/DirectX/Game/Assets \
-#            -D AQ_PKG_ENGINE_ASSETS_DIR=<repo>/DirectX/aqEngine/Assets \
+#            -D AQ_PKG_ASSETS_DIR=<repo>/Game/Assets \
+#            -D AQ_PKG_ENGINE_ASSETS_DIR=<repo>/aqEngine/Assets \
 #            -D AQ_PKG_GRAPHICS_API=Vulkan \
 #            -D AQ_PKG_VULKAN_SDK=$VULKAN_SDK \
-#            -P DirectX/Tools/PackageApp/package_app.cmake
+#            -P Tools/PackageApp/package_app.cmake
 #
 #      cmake -D AQ_PKG_BUNDLE_DIR=<...>/Game.app \
-#            -D AQ_PKG_ASSETS_DIR=<repo>/DirectX/Game/Assets \
-#            -D AQ_PKG_ENGINE_ASSETS_DIR=<repo>/DirectX/aqEngine/Assets \
+#            -D AQ_PKG_ASSETS_DIR=<repo>/Game/Assets \
+#            -D AQ_PKG_ENGINE_ASSETS_DIR=<repo>/aqEngine/Assets \
 #            -D AQ_PKG_GRAPHICS_API=Metal \
 #            -D AQ_PKG_PLATFORM=iOS \
-#            -P DirectX/Tools/PackageApp/package_app.cmake
+#            -P Tools/PackageApp/package_app.cmake
 #
 #  変数:
 #    AQ_PKG_BUNDLE_DIR    投入先の .app(必須)

@@ -3,7 +3,22 @@ Add-Type -AssemblyName System.Drawing
 
 $toolsDir  = Split-Path -Parent $MyInvocation.MyCommand.Definition
 $msdfExe   = Join-Path $toolsDir "msdf-atlas-gen.exe"
-$assetsDir = [System.IO.Path]::GetFullPath((Join-Path $toolsDir "..\..\DirectX\Game\Assets\Font"))
+# 出力先: 環境変数 AQ_GAME_DIR があれば <AQ_GAME_DIR>\Assets\Font、
+# 無ければ <エンジンのルート>\..\Game\Assets\Font(エンジンが <game>\Engine のサブモジュールのとき)
+if ($env:AQ_GAME_DIR) {
+    $assetsDir = [System.IO.Path]::GetFullPath((Join-Path $env:AQ_GAME_DIR "Assets\Font"))
+} else {
+    $assetsDir = [System.IO.Path]::GetFullPath((Join-Path $toolsDir "..\..\..\Game\Assets\Font"))
+}
+if (-not (Test-Path $assetsDir)) {
+    [System.Windows.Forms.MessageBox]::Show(
+        "出力先のフォルダが見つかりません。`n$assetsDir`n`n" +
+        "環境変数 AQ_GAME_DIR にゲームの Game フォルダ(Assets\Font を含む)を設定するか、`n" +
+        "エンジンを <game>\Engine のサブモジュールとして置いてください。", "エラー",
+        [System.Windows.Forms.MessageBoxButtons]::OK,
+        [System.Windows.Forms.MessageBoxIcon]::Error) | Out-Null
+    exit 1
+}
 
 # ---- Form ----------------------------------------------------------------
 $form                  = New-Object System.Windows.Forms.Form

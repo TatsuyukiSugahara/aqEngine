@@ -22,8 +22,8 @@ int main(int argc, const char* argv[])
 		NSFileManager* fileManager = [NSFileManager defaultManager];
 		BOOL isDirectory = NO;
 		if (![fileManager fileExistsAtPath:@"Assets" isDirectory:&isDirectory] || !isDirectory) {
-			std::fprintf(stderr, "Editor: 作業ディレクトリに Assets がありません。DirectX/Game で起動してください "
-			                     "(cd DirectX/Game && ../build/macos-ninja-metal-editor/bin/Debug/Editor.app/Contents/MacOS/Editor)\n");
+			std::fprintf(stderr, "Editor: 作業ディレクトリに Assets がありません。ゲームの Game/ で起動してください "
+			                     "(cd Game && ../build/macos-ninja-metal-editor/bin/Debug/Editor.app/Contents/MacOS/Editor)\n");
 			return 1;
 		}
 	}

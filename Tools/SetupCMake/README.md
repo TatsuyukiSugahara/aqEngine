@@ -151,7 +151,7 @@ EOF
 
 ```bash
 source ~/.local/aq-mac-env.sh
-cd <repo>/DirectX
+cd <repo>
 cmake --preset macos-ninja
 cmake --build --preset macos-ninja-debug
 
@@ -166,7 +166,7 @@ Vulkan 構成と併存する。Vulkan 側の手順は何も変わらない。
 
 ```bash
 source ~/.local/aq-mac-env.sh
-cd <repo>/DirectX
+cd <repo>
 cmake --preset macos-ninja-metal
 cmake --build --preset macos-ninja-metal-debug
 
@@ -198,7 +198,7 @@ Mac のエディタ(設計書 `エディタ/E10_Macのエディタ.md` の E10a)
 
 ```bash
 source ~/.local/aq-mac-env.sh
-cd <repo>/DirectX
+cd <repo>
 cmake --preset macos-ninja-metal-editor          # Xcode なら macos-xcode-metal-editor
 cmake --build --preset macos-ninja-metal-editor-debug     # Release は -release
 
@@ -223,15 +223,15 @@ MTL_DEBUG_LAYER=1 ../build/macos-ninja-metal-editor/bin/Debug/Editor.app/Content
 **`Tools/SetupCMake/open_xcode.sh` を使う**(環境の読み込み → 生成 → Xcode で開く、を 1 本で行う):
 
 ```bash
-<repo>/DirectX/Tools/SetupCMake/open_xcode.sh          # Vulkan(build/macos-xcode)
-<repo>/DirectX/Tools/SetupCMake/open_xcode.sh metal    # ネイティブ Metal(build/macos-xcode-metal)
+<repo>/Tools/SetupCMake/open_xcode.sh          # Vulkan(build/macos-xcode)
+<repo>/Tools/SetupCMake/open_xcode.sh metal    # ネイティブ Metal(build/macos-xcode-metal)
 ```
 
 手で叩く場合は次と同じ:
 
 ```bash
 source ~/.local/aq-mac-env.sh
-cd <repo>/DirectX
+cd <repo>
 cmake --preset macos-xcode          # build/macos-xcode/AquaDash.xcodeproj を生成
 open build/macos-xcode/AquaDash.xcodeproj
 ```
@@ -264,7 +264,7 @@ CMake が configure 時に解決して焼き込んである(手で設定する�
 
 | 設定 | 値 | 無いとどうなるか |
 |---|---|---|
-| Working Directory | `<repo>/DirectX/Game` | アセットが見つからない(§5.2 と同じ理由) |
+| Working Directory | `<repo>/Game` | アセットが見つからない(§5.2 と同じ理由) |
 | 環境変数 `VK_ICD_FILENAMES` ほか | Vulkan SDK の `setup-env.sh` と同じ値 | 実行時に **`vkCreateInstance` が `VK_ERROR_INCOMPATIBLE_DRIVER`(-9)で落ちる**。MoltenVK の ICD を見つけられない |
 | `dxc` のパス | configure 時に解決した絶対パス | ビルド時に **`aqCompileSpv` が `PhaseScriptExecution failed with a nonzero exit code` で落ちる**(`Tools/ShaderCompile/compile_spv.cmake`) |
 | `VULKAN_SDK` | キャッシュ `AQ_VULKAN_SDK_ROOT` | **ZERO_CHECK が `PhaseScriptExecution failed` で落ちる**(ソースの追加・削除後の再 configure がルート `CMakeLists.txt` で止まる) |
@@ -279,8 +279,8 @@ Arguments(環境変数)。
   `aqBundleApp` を通していないビルド(`Contents/Resources` が空)では無いと判断して
   **CWD からの上方探索へ自動的に落ちる**(`[asset] コンテンツ基点に aqEngine/Assets が
   無いので上方探索へ落ちます` のログが 1 回出る)。ただし CWD 自体がソースツリー
-  (`DirectX/` 配下)の外だと上方探索でも `aqEngine/Assets` に辿り着けず、依然として
-  アセットが見つからない。CWD を `Game/` にしておけば 1 段上の `DirectX/aqEngine/Assets`
+  (リポジトリのルート配下)の外だと上方探索でも `aqEngine/Assets` に辿り着けず、依然として
+  アセットが見つからない。CWD を `Game/` にしておけば 1 段上の `aqEngine/Assets`
   が見つかる。設計書 使いやすさ改善設計.md §3 P1-C0。Assets を同梱して CWD に依存しない
   `.app` を作る手順は §5.2.2。
 - 起動診断は CWD に `startup_timing.log` が出る。
@@ -295,7 +295,7 @@ CWD をソースツリーの `Game/` にしないと起動できない(§5.2 の
 
 ```bash
 source ~/.local/aq-mac-env.sh
-cd <repo>/DirectX
+cd <repo>
 
 # Vulkan 構成
 cmake --build --preset macos-ninja-debug --target aqBundleApp
@@ -417,7 +417,7 @@ otool -l /tmp/Game.app/Contents/MacOS/Game | grep -A2 LC_RPATH
 | 12 | `vkDestroyDevice(): has 2 leaked objects` | 関数ローカル static(`FontAssetCache` / `GpuClusterCuller`)がデバイスより長生き。`Finalize` 時に明示的に手放す |
 | 13 | `macos-xcode` の configure で `No CMAKE_C_COMPILER could be found` | Xcode 導入直後でライセンス未同意。`sudo xcodebuild -license accept` と `-runFirstLaunch` を通す |
 | 14 | Xcode の ⌘R で `vkCreateInstance` が -9 で落ちる | スキームに Vulkan の環境変数が無い。`cmake --preset macos-xcode` を実行し直してスキームを作り直す(`Game/CMakeLists.txt` が焼き込む) |
-| 15 | Xcode でビルドはできるが実行するとアセットが見つからない | スキームの Working Directory が `DirectX/Game` になっていない。同じく再 configure で直る |
+| 15 | Xcode でビルドはできるが実行するとアセットが見つからない | スキームの Working Directory が `Game` になっていない。同じく再 configure で直る |
 | 16 | Xcode の ⌘B が `aqCompileSpv` の `Command PhaseScriptExecution failed with a nonzero exit code` で落ちる | `.spv` 生成スクリプトが dxc をビルド時に `$VULKAN_SDK` から探しており、Xcode にはその環境が無い。configure 時に絶対パスを焼き込むよう直したので、`cmake --preset macos-xcode` を実行し直す |
 
 ---

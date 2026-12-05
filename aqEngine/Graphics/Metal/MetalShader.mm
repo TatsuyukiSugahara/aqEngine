@@ -361,7 +361,7 @@ namespace aq
 						"[MetalShader] .metallib を読めません: %s"
 						" (ビルド時生成物です。ビルドターゲット aqCompileMsl を実行するか、"
 						"cmake -D AQ_MSL_IOS=ON -D AQ_MSL_IOS_SDK=<iphoneos|iphonesimulator>"
-						" -P DirectX/Tools/ShaderCompile/compile_msl.cmake で生成してください)",
+						" -P Tools/ShaderCompile/compile_msl.cmake で生成してください)",
 						mslPath.c_str());
 					aq::StartupLog(msg);
 					if (error != nil) {
@@ -384,7 +384,7 @@ namespace aq
 					std::snprintf(msg, sizeof(msg),
 						"[MetalShader] .metal がありません: %s"
 						" (ビルド時生成物です。ビルドターゲット aqCompileMsl を実行するか、"
-						"cmake -P DirectX/Tools/ShaderCompile/compile_msl.cmake で生成してください)",
+						"cmake -P Tools/ShaderCompile/compile_msl.cmake で生成してください)",
 						mslPath.empty() ? filePath_.c_str() : mslPath.c_str());
 					aq::StartupLog(msg);
 					EngineAssertMsg(false, "Metal シェーダの .metal が見つかりません");

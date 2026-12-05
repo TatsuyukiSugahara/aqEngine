@@ -39,6 +39,10 @@ param(
 	# APK の assets/ へ入れるディレクトリ。既定は Game\Assets(.spv もこの下)
 	[string]$AssetsDir,
 
+	# ゲームのルート(<game>、Game\Assets の親)。既定は環境変数 AQ_GAME_DIR(Game フォルダを指す。
+	# CMake の AQ_GAME_DIR と同じ意味)の 1 つ上、無ければ <エンジンのルート>\..(エンジンが <game>\Engine のサブモジュールのとき)
+	[string]$GameDir,
+
 	# assets/<AssetsPrefix>/... というエントリ名の頭に付ける部分。
 	# エンジン側はソースツリー相対("Game/Assets/...")でパスを解決するので、
 	# 展開先でその構造が再現されるようここを合わせる
@@ -278,8 +282,17 @@ function Test-ApkEntryNames([string]$apkPath)
 
 Write-Step "パスとツールの確認"
 
-# このスクリプトは DirectX\Tools\PackageApk\ にあるので、2 段上が DirectX ルート
-$directXRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+# このスクリプトは <エンジンのルート>\Tools\PackageApk\ にあるので、2 段上がエンジンのルート
+$engineRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+
+# ゲームのルート: -GameDir、無ければ環境変数 AQ_GAME_DIR(Game フォルダ)の 1 つ上、無ければエンジンの 1 つ上(サブモジュール前提)
+if ([string]::IsNullOrWhiteSpace($GameDir) -and -not [string]::IsNullOrWhiteSpace($env:AQ_GAME_DIR)) {
+	$GameDir = Split-Path $env:AQ_GAME_DIR -Parent
+}
+if ([string]::IsNullOrWhiteSpace($GameDir)) {
+	$GameDir = Split-Path $engineRoot -Parent
+}
+$gameRoot = $GameDir
 
 # ABI とビルドディレクトリ名の対応(CMakePresets の android-* プリセットに合わせる)
 $presetDirByAbi = @{
@@ -291,10 +304,10 @@ $presetDirByAbi = @{
 if (-not $presetDirByAbi.ContainsKey($Abi)) {
 	Stop-WithError "未知の ABI です: $Abi(対応: $($presetDirByAbi.Keys -join ', '))"
 }
-$buildDir = Join-Path $directXRoot ('build\' + $presetDirByAbi[$Abi])
+$buildDir = Join-Path $gameRoot ('build\' + $presetDirByAbi[$Abi])
 
 if ([string]::IsNullOrWhiteSpace($ManifestPath)) {
-	$ManifestPath = Join-Path $directXRoot 'Android\AndroidManifest.xml'
+	$ManifestPath = Join-Path $engineRoot 'Android\AndroidManifest.xml'
 }
 if ([string]::IsNullOrWhiteSpace($SoPath)) {
 	$SoPath = Join-Path $buildDir "lib\$Config\libGame.so"
@@ -306,7 +319,7 @@ if ([string]::IsNullOrWhiteSpace($Keystore)) {
 	$Keystore = Join-Path $env:USERPROFILE '.android\debug.keystore'
 }
 if ([string]::IsNullOrWhiteSpace($AssetsDir)) {
-	$AssetsDir = Join-Path $directXRoot 'Game\Assets'
+	$AssetsDir = Join-Path $gameRoot 'Game\Assets'
 }
 if ($NoAssets) {
 	$AssetsDir = ''
@@ -333,7 +346,8 @@ Assert-FileExists $keytool 'keytool.exe'
 $env:JAVA_HOME = $JdkRoot
 $env:PATH = (Join-Path $JdkRoot 'bin') + ';' + $env:PATH
 
-Write-Note "DirectX ルート : $directXRoot"
+Write-Note "エンジンルート : $engineRoot"
+Write-Note "ゲームルート   : $gameRoot"
 Write-Note "マニフェスト   : $ManifestPath"
 Write-Note "ネイティブ     : $SoPath"
 Write-Note "出力 APK       : $OutApk"

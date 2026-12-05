@@ -72,7 +72,7 @@ echo.
 if "%OK%"=="1" (
     echo [完了] Vulkan SDK は利用可能です。
     echo   1) 新しいコマンドプロンプト / Visual Studio を開き直す ^(VULKAN_SDK 反映^)
-    echo   2) DirectX\aqEngine\aq.h を  #define ENGINE_GRAPHICS_VULKAN  に変更
+    echo   2) aqEngine\aq.h を  #define ENGINE_GRAPHICS_VULKAN  に変更
     echo   3) リビルド ^(dxcompiler.dll は Game の post-build が自動コピー^)
 ) else (
     echo [未完] 不足項目があります。インストーラの完了を確認するか、再実行してください。

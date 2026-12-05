@@ -14,7 +14,13 @@
 # ----------------------------------------------------------------------------
 set -e
 
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"   # <repo>/DirectX
+ENGINE_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"   # エンジンのルート(<repo>、サブモジュールなら <game>/Engine)
+# CMake のルート。サブモジュールのとき(1 つ上に CMakeLists.txt がある)はゲームのルートを優先する
+if [[ -f "$ENGINE_ROOT/../CMakeLists.txt" ]]; then
+	ROOT="$(cd "$ENGINE_ROOT/.." && pwd)"
+else
+	ROOT="$ENGINE_ROOT"
+fi
 
 PRESET="macos-xcode"
 OPEN_PROJECT=1
@@ -45,7 +51,19 @@ fi
 cd "$ROOT"
 cmake --preset "$PRESET"
 
-PROJECT="$ROOT/build/$PRESET/AquaDash.xcodeproj"
+# プロジェクト名: 環境変数 AQ_XCODE_PROJECT で上書き(例: AquaDash.xcodeproj)。
+# 無ければ生成先の *.xcodeproj が 1 つならその名前、無ければエンジン単体の aqEngine.xcodeproj
+if [[ -n "${AQ_XCODE_PROJECT:-}" ]]; then
+	PROJECT_NAME="$AQ_XCODE_PROJECT"
+else
+	found=("$ROOT/build/$PRESET"/*.xcodeproj(N))
+	if [[ ${#found[@]} -eq 1 ]]; then
+		PROJECT_NAME="${found[1]:t}"
+	else
+		PROJECT_NAME="aqEngine.xcodeproj"
+	fi
+fi
+PROJECT="$ROOT/build/$PRESET/$PROJECT_NAME"
 if [[ $OPEN_PROJECT -eq 1 ]]; then
 	open "$PROJECT"
 fi

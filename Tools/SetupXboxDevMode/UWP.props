@@ -7,7 +7,7 @@
 
   これ単体ではビルドは通らない(PlatformUWP / CoreWindow スワップチェーン / GameInput が
   未実装のため。README §5 参照)。UWP プロジェクトの「器」を揃えるためのもの。
-  設計: DirectX/aqEngine/Platform/Xbox移植設計.md §3.6
+  設計: 設計書/Xbox移植設計.md §3.6
 -->
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
 

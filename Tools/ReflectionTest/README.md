@@ -42,7 +42,7 @@ ReflectionTest --selftest [--assets <Game/Assets のパス>] [--dump <出力フ�
 | `--assets <path>` | T3 で走査するディレクトリ。無ければ T3 は行わない |
 | `--dump <path>` | T3 の結果を書くファイル。無ければ件数だけ出す |
 
-Mac の例(`DirectX/` で):
+Mac の例(リポジトリのルートで。`Game/Assets` はゲームのリポジトリでは `<game>/Game/Assets`):
 
 ```
 cmake --build build/macos-ninja-metal --config Debug --target ReflectionTest
@@ -165,5 +165,5 @@ E4a の前に T6 / T7 を今のコードで足し、次の 18 件を `[XFAIL]` �
 
 ## 4. ビルド
 
-CMake 専用(`DirectX/CMakeLists.txt` の開発用ツールの節。Android / iOS では配線しない)。
+CMake 専用(`CMakeLists.txt`(リポジトリのルート)の開発用ツールの節。Android / iOS では配線しない)。
 vcxproj は用意していない。`aqEngine` にリンクする(試験のためにエンジンのコードを変えない)。
