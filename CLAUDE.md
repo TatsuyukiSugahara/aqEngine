@@ -50,5 +50,6 @@ Windows(D3D11/12・Vulkan・UWP)、Mac(Metal/Vulkan)、iOS、Android に対応�
 - **clone 先のパスは短くする**(深いパスだと CMake のコンパイラ検出が MSBuild のトラッカーで失敗する)。
 - CMake: `CMakeLists.txt`(エンジン単体。Sample と Tools を作る)。Mac / iOS / Android も CMake
   (`Tools/SetupCMake/README.md`)。ゲーム側のルートは `cmake/AqEngineBuild.cmake` を include する。
-  この Mac は Homebrew 無しで、実行前に環境スクリプトの source が要る(手順は memory の `mac-build-environment`)。
+  この Mac は Homebrew 無しで、実行前に環境スクリプト(`~/.local/aq-mac-env.sh`)の source が要る
+  (作り方は `Tools/SetupCMake/README.md` §5.1)。
 - 移植ごとの手順と落とし穴は `設計書/` の Mac / iOS / Android 移植設計を参照。
