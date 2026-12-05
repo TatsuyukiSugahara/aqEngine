@@ -55,6 +55,16 @@
     <ClCompile Include="Application\UI\AquaDashScreens.cpp">
       <Filter>UI</Filter>
     </ClCompile>
+    <ClCompile Include="Application\MagicDungeon\MagicDungeonModule.cpp" />
+    <ClCompile Include="Application\MagicDungeon\Flow\DungeonFlow.cpp">
+      <Filter>Flow</Filter>
+    </ClCompile>
+    <ClCompile Include="Application\MagicDungeon\Flow\DungeonStates.cpp">
+      <Filter>Flow</Filter>
+    </ClCompile>
+    <ClCompile Include="Application\MagicDungeon\UI\MagicDungeonScreens.cpp">
+      <Filter>UI</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Application\stdafx.h" />
@@ -97,6 +107,16 @@
       <Filter>Flow</Filter>
     </ClInclude>
     <ClInclude Include="Application\UI\AquaDashScreens.h">
+      <Filter>UI</Filter>
+    </ClInclude>
+    <ClInclude Include="Application\MagicDungeon\MagicDungeonModule.h" />
+    <ClInclude Include="Application\MagicDungeon\Flow\DungeonFlow.h">
+      <Filter>Flow</Filter>
+    </ClInclude>
+    <ClInclude Include="Application\MagicDungeon\Flow\DungeonStates.h">
+      <Filter>Flow</Filter>
+    </ClInclude>
+    <ClInclude Include="Application\MagicDungeon\UI\MagicDungeonScreens.h">
       <Filter>UI</Filter>
     </ClInclude>
   </ItemGroup>

@@ -1,0 +1,30 @@
+{
+    "name": "MDLoadingRoot",
+    "components": {
+        "transform": { "active": true, "sizeDelta": [1920, 1080] },
+        "canvas": { "resolution": [1920, 1080] }
+    },
+    "children": [
+        {
+            "name": "Dim",
+            "components": {
+                "transform": { "position": [0, 0, 0], "sizeDelta": [1920, 1080] },
+                "image": { "texture": "Assets/UI/Textures/white.png", "color": [0.0, 0.0, 0.0, 1.0] }
+            }
+        },
+        {
+            "name": "LoadingText",
+            "components": {
+                "transform": { "position": [0, 0, 0], "sizeDelta": [1000, 120] },
+                "text": {
+                    "content": "Now Loading...",
+                    "textStylePath": "Assets/MagicDungeon/UI/MagicDungeon.textstyle.json",
+                    "fontSize": 48,
+                    "alignH": "Center",
+                    "alignV": "Middle",
+                    "color": [1.0, 1.0, 1.0, 1.0]
+                }
+            }
+        }
+    ]
+}

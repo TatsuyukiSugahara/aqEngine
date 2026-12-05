@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "GameModule.h"
 #include "GameFlow.h"
+#include "MagicDungeon/MagicDungeonModule.h"
 #include "Rendering/Pipeline/PipelineBuilder.h"
 #include "Rendering/Pipeline/Passes/GBufferPass.h"
 #include "Rendering/Pipeline/Passes/DeferredLightingPass.h"
@@ -344,6 +345,12 @@ namespace app
 		registry.Register("AquaDash", []
 			{
 				return std::make_unique<GameModule>();
+			});
+
+		// AquaDash の後ろに足す(引数なしの起動は登録順の先頭 = AquaDash のまま)
+		registry.Register("MagicDungeon", []
+			{
+				return std::make_unique<md::MagicDungeonModule>();
 			});
 	}
 }

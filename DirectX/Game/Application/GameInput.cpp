@@ -56,6 +56,18 @@ namespace app
 		keyboardMap_.Bind(GameAction::MoveBackward, BindPad(PadButton::DDown));
 		keyboardMap_.BindStick(GameAction::Move,    BindLStick());
 
+		// マジックダンジョン用(01_ゲームルール設計.md §1)。
+		// キーボードの J / K / Q / E / Tab は KeyBoardType に無く(エンジン側の HID 実装の拡張が要る)、
+		// 未割り当てのまま。スロットの直接指定(1 / 2 / 3)は割り当てられる。
+		keyboardMap_.Bind(GameAction::Slot1,        BindKey(KeyBoardType::Num1));
+		keyboardMap_.Bind(GameAction::Slot2,        BindKey(KeyBoardType::Num2));
+		keyboardMap_.Bind(GameAction::Slot3,        BindKey(KeyBoardType::Num3));
+		keyboardMap_.Bind(GameAction::Attack,       BindPad(PadButton::X));
+		keyboardMap_.Bind(GameAction::CastMagic,    BindPad(PadButton::B));
+		keyboardMap_.Bind(GameAction::SlotPrev,     BindPad(PadButton::LB));
+		keyboardMap_.Bind(GameAction::SlotNext,     BindPad(PadButton::RB));
+		keyboardMap_.Bind(GameAction::Menu,         BindPad(PadButton::Start));
+
 		gamepadMap_.Bind(GameAction::MoveLeft,     BindPad(PadButton::DLeft));
 		gamepadMap_.Bind(GameAction::MoveRight,    BindPad(PadButton::DRight));
 		gamepadMap_.Bind(GameAction::MoveForward,  BindPad(PadButton::DUp));
@@ -63,5 +75,12 @@ namespace app
 		gamepadMap_.Bind(GameAction::Confirm,      BindPad(PadButton::A));
 		gamepadMap_.BindStick(GameAction::Move,    BindLStick());
 		gamepadMap_.BindStick(GameAction::Look,    BindRStick());
+
+		// マジックダンジョン用(キーボードが無い環境なのでパッドだけ)。
+		gamepadMap_.Bind(GameAction::Attack,       BindPad(PadButton::X));
+		gamepadMap_.Bind(GameAction::CastMagic,    BindPad(PadButton::B));
+		gamepadMap_.Bind(GameAction::SlotPrev,     BindPad(PadButton::LB));
+		gamepadMap_.Bind(GameAction::SlotNext,     BindPad(PadButton::RB));
+		gamepadMap_.Bind(GameAction::Menu,         BindPad(PadButton::Start));
 	}
 }

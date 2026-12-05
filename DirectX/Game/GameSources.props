@@ -23,6 +23,10 @@
     <ClCompile Include="Application\Stage\StageData.cpp" />
     <ClCompile Include="Application\Stage\GhostData.cpp" />
     <ClCompile Include="Application\UI\AquaDashScreens.cpp" />
+    <ClCompile Include="Application\MagicDungeon\MagicDungeonModule.cpp" />
+    <ClCompile Include="Application\MagicDungeon\Flow\DungeonFlow.cpp" />
+    <ClCompile Include="Application\MagicDungeon\Flow\DungeonStates.cpp" />
+    <ClCompile Include="Application\MagicDungeon\UI\MagicDungeonScreens.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Application\Actor\StateMachine.h" />
@@ -41,6 +45,10 @@
     <ClInclude Include="Application\Stage\StageData.h" />
     <ClInclude Include="Application\Stage\GhostData.h" />
     <ClInclude Include="Application\UI\AquaDashScreens.h" />
+    <ClInclude Include="Application\MagicDungeon\MagicDungeonModule.h" />
+    <ClInclude Include="Application\MagicDungeon\Flow\DungeonFlow.h" />
+    <ClInclude Include="Application\MagicDungeon\Flow\DungeonStates.h" />
+    <ClInclude Include="Application\MagicDungeon\UI\MagicDungeonScreens.h" />
     <ClInclude Include="Application\stdafx.h" />
     <ClInclude Include="Application\Utility.h" />
   </ItemGroup>
