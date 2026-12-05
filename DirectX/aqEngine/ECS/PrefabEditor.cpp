@@ -25,6 +25,7 @@ namespace aq
 			selected_   = root_.get();
 			leadingComments_.clear();
 			baseDir_.clear();
+			hasFile_ = false;   // 新しい木はまだどのファイルとも結び付いていない
 		}
 
 
@@ -146,7 +147,11 @@ namespace aq
 			if (!root_) return;
 			const util::JsonValue json = NodeToJson(*root_);
 			if (!util::JsonSerializer::WriteFile(pathBuf_, json, leadingComments_))
+			{
 				EngineAssertMsg(false, "PrefabEditor::Save: failed to write prefab JSON file");
+				return;
+			}
+			hasFile_ = true;
 		}
 
 
@@ -166,6 +171,7 @@ namespace aq
 			const std::string loaded = pathBuf_;
 			const size_t      slash  = loaded.find_last_of("/\\");
 			baseDir_ = (slash == std::string::npos) ? std::string() : loaded.substr(0, slash);
+			hasFile_ = true;
 			return true;
 		}
 
@@ -206,13 +212,13 @@ namespace aq
 
 		std::string PrefabEditorPanel::GetHeldFilePath() const
 		{
-			return root_ ? std::string(pathBuf_) : std::string();
+			return (root_ && hasFile_) ? std::string(pathBuf_) : std::string();
 		}
 
 
 		bool PrefabEditorPanel::ReloadHeldFile()
 		{
-			if (!root_) return false;
+			if (!root_ || !hasFile_) return false;
 
 			std::string error;
 			if (!LoadFromPathBuf(&error))

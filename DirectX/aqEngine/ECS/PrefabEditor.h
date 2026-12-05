@@ -60,7 +60,7 @@ namespace aq
 			bool OpenFile(const std::string& path);
 
 			/**
-			 * Save が書くファイルのパス(編集中の木があるときの入力欄のパス)。木が無ければ空。
+			 * Save が書くファイルのパス(ファイルから読んだ・ファイルへ保存した木があるときの入力欄のパス)。New の木だけなら空。
 			 * ウィンドウの表示・非表示に関係なく返す(閉じても木は残るため。設計書/エディタ/E13_アセットGUID.md 4.)
 			 */
 			std::string GetHeldFilePath() const;
@@ -96,6 +96,7 @@ namespace aq
 			char                            pathBuf_[260] = "Assets/Prefabs/New.prefab.json";
 			std::string                     baseDir_;                   // プレビューで相対の参照を解決する基準(Load / OpenFile で読んだファイルのディレクトリ。新規は空。Save では変えない)
 			std::string                     leadingComments_;           // 開いたファイルの先頭のコメント（保存で先頭に書き戻す）
+			bool                            hasFile_ = false;           // 木がファイルから読んだもの・ファイルへ保存したものか（New で false。GetHeldFilePath の判定）
 		};
 	}
 }
