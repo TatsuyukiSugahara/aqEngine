@@ -221,7 +221,15 @@ Mac / iOS / Android のビルドと実機での確認は、Mac 機で行う(マ�
   - T18(b) は、試験データでの移行・逆変換での同値性・改行とコメントの保持・BOM・2 回目の移行に加えて、**実データの移行**も確かめた。`--assets` の `.level.json` / `.prefab.json` を一時フォルダに写して移行し、移行の前後で解決した LevelData が同じだった。3 ファイルのうち 1 ファイルで、参照 5 つが GUID になり、直せない参照は 0。
   - 設計にあった「Game.exe の見た目を撮影して比べる」は、この実データの同値性の確認に替えた。D3D12 の Game.exe は GDI で撮るとグレーになり、撮影では比べられないため。
 - ビルドは Editor(Debug / Release)と Game(D3D12・D3D11 の Debug / Release)。Editor の自己テストは Debug / Release とも終了コード 0。Editor_Release の差分ビルドで、PDB の型レコードの破損の警告(LNK4020)が出た。E12 でも同じ警告が出て、フルリビルドで消えている。コードの警告は増えていない。
-- 未確認(ユーザー確認): パスのフィールドの表示の見え方、移行を `Game/Assets` に実行してよいか。
+- **`Game/Assets` の移行**(2026-12-05、ユーザーの指示で Claude が Editor のメニューを自動操作して実行):
+  - 書き換わったのは `Levels/Playground.level.json` だけで、SkeletalMesh の `model`・クリップ 3 つ・ParticleEmitter の `particle` の 5 か所。`Main` と `Stage01` にはパスの参照が無い。
+  - 先頭のコメントは残った。改行は読んだときのまま(作業ツリーの CRLF。`core.autocrlf` が効く)。
+  - キーの並びと書式は、`JsonSerializer` の出力に変わった。
+  - 移行の後、Editor で Playground を開くと、2 つのエンティティが出て、SkeletalMesh の Model Path は解決したパス `Assets/Character/Character.fbx` で表示された。Editor の自己テストも PASS。
+  - Game.exe は Playground をタイトルのキー入力の後に読むが、キーボードの合成は届かないので、自動では確かめていない。
+- **移行で見つけた不具合を直した**: Prefab エディタは起動時に新規の木(パス `Assets/Prefabs/New.prefab.json`)を作るので、何も開いていなくても「持っているファイル」として警告し、移行の後の読み直しでエラーが出ていた。木がファイルから読んだもの・ファイルへ保存したものかを `hasFile_` で持ち、その場合だけ「持っている」とした。
+- **Editor のインスペクターの Animation は、前から読み取り専用の JSON 表示**なので、クリップの GUID がそのまま見える。解決したパスで見えるのは、エンジンのデバッグ UI の Animation の欄(`DrawInspectorImGui`)だけ。
+- 未確認(ユーザー確認): パスのフィールドの表示の見え方の操作感。
 
 ## 評価チェックリスト
 
@@ -237,7 +245,7 @@ Mac / iOS / Android のビルドと実機での確認は、Mac 機で行う(マ�
 
 - [ ] パスのフィールド・参照ノード・Animation のクリップに GUID が書かれ、表示は解決したパス、無い GUID は Missing(書き込みは T18(b) で確認。表示はユーザー確認待ち)
 - [x] 移行で、直せる参照だけが GUID になり、解決結果が移行の前後で同じ。直せない参照は報告される
-- [ ] `Game/Assets` の Level を移行した後も、Game.exe の見た目が同じ(実データの写しでの同値性は T18(b) で確認。`Game/Assets` への実行はユーザー確認待ち)
+- [x] `Game/Assets` の Level を移行した後も、Game.exe の見た目が同じ(写しでの同値性は T18(b)、移行後の Playground は Editor の表示と自己テストで確認。Game.exe はキー入力の後に読むので未確認)
 - [x] T18(b) が PASS
 
 ### E13c ファイル操作
