@@ -1,5 +1,6 @@
 #include "aq.h"
 #include "Resource/AssetPath.h"
+#include "Resource/AssetManifest.h"
 #include <cctype>
 #include <filesystem>
 
@@ -162,7 +163,12 @@ namespace aq
 		{
 			candidates.clear();
 
-			std::string normalized = path;
+			// 安全網: GUID の参照("<guid>" / "<guid>#…")ならマニフェストのパスにしてから候補を作る
+			// (設計書/エディタ/E13_アセットGUID.md 2.)。参照の入口(ResourceManager::Load など)を通らずに
+			// 直接ファイルを開く経路でも GUID を読めるように。ResolveExistingAssetPath・
+			// OpenBinaryReadWithFallback・各ローダーの候補探索はすべてここを通る。
+			// GUID でない入力は表に触れない(マニフェスト自身の読み込みもここを通るため、再入しない)。
+			std::string normalized = IsAssetGuidReference(path) ? ResolveAssetReference(path) : path;
 			std::replace(normalized.begin(), normalized.end(), '\\', '/');
 			PushUniquePath(candidates, normalized);
 

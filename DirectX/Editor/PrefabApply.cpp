@@ -4,6 +4,7 @@
 #include "ECS/PrefabEditor.h"
 #include "Level/LevelEditModel.h"
 #include "Resource/Resource.h"
+#include "Resource/AssetManifest.h"
 #include <filesystem>
 #include <set>
 #include <system_error>
@@ -34,9 +35,13 @@ namespace editor
 		}
 
 
-		/** 基準ディレクトリと参照を結合した論理パス(PrefabSerializer の JoinPath と同じ規則。絶対パスか基準が空ならそのまま) */
+		/**
+		 * 基準ディレクトリと参照を結合した論理パス(PrefabSerializer の JoinPath と同じ規則。絶対パスか基準が空ならそのまま)。
+		 * GUID ならマニフェストのパス(基準ディレクトリと結合しない。設計書/エディタ/E13_アセットGUID.md 2.)
+		 */
 		std::string JoinReference(const std::string& baseDir, const std::string& reference)
 		{
+			if (aq::res::IsAssetGuidReference(reference)) return ToSlash(aq::res::ResolveAssetReference(reference));
 			if (PrefabAuthoring::IsAbsoluteReference(reference) || baseDir.empty()) return ToSlash(reference);
 			return ToSlash(baseDir + "/" + reference);
 		}

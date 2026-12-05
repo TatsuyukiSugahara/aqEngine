@@ -1,9 +1,9 @@
 # aqEngine エディタ E13: アセット GUID とファイル操作
 
-> 対象コミット: 425acba / 最終更新: 2026-12-02(新規。詳細設計)
+> 対象コミット: 26a2542 / 最終更新: 2026-12-05(E13a の実装と結果)
 > 全体の構成・到達点・フェーズ一覧は [エディタ全体設計](../エディタ全体設計.md)。本書は 14 章「アセット GUID(将来案)」を詳細化したもの。パスの解決(コンテンツ基点・候補の探し方)の正本は [07 リソース管理設計](../07_リソース管理設計.md) 7 章、Prefab の参照と override の正本は [Prefab設計](../Prefab設計.md)、サブ Level は [Level設計](../Level設計.md)。
 
-E12 まで完了(2026-12-02)。Windows 機で設計した。
+E12 まで完了(2026-12-02)。Windows 機で設計した。2026-12-05 ユーザー承認(新規ファイルの VS のフィルターは既存に合わせる: `AssetManifest` は Engine の `Resource`、`AssetDatabase` は Editor のルート)。
 
 ## 目的
 
@@ -62,7 +62,7 @@ E13 を 3 段に分ける。**E13a: GUID の仕組み**(`.meta`・マニフェ�
 | `LevelManager::Load` / `LoadAsync` / `Find` | 入口で `ResolveAssetReference` してからキーを作る(スロットのキーと、ファイル時刻による自動リロードの対象が解決後のパスになる) |
 | `PrefabSerializer::JoinPath` / `LevelSerializer::JoinPath`(と `LevelEditModel` の複製) | `rel` が GUID なら基準のフォルダを使わずマニフェストのパスを返す(GUID は絶対の参照として扱う)。パスなら今までどおり |
 | `AnimationLoader`(`#` の分割) | 分割の前に `ResolveAssetReference`(`"<guid>#Idle"` → `"Assets/…/X.fbx#Idle"`) |
-| `ParticleEmitterComponent` | `.particle` を読むパス(`assetPath_`)を解決後のパスで持つ(`.particle` の中の `Textures/…` の基準フォルダが正しくなるように) |
+| `ParticleEmitterComponent` | `.particle` の中の `Textures/…` を結合する `ResolveBundlePath` が、`assetPath_` を解決したパスのフォルダを基準にする(`assetPath_` は保存される値そのものなので書き換えない。書き換えると GUID が保存でパスに戻る。E13a の実装で変更) |
 | FBX のクリップの候補(`AnimationComponent` のインスペクター) | SkeletalMesh の `model` を解決してから拡張子の判定と `GetFbxAnimationClipNames` に渡す |
 | `LoadImageFile`(`Resource/ImageLoader.cpp`) | 入口で解決してから拡張子で DDS / TGA / そのほかを分ける(Terrain の `heightmap` / `splatmap` はここを直接呼ぶ。安全網だけでは拡張子の判定が GUID の文字列に対して行われる) |
 | InstancedStaticMesh の名前のレジストリ(`GetMesh`) | `mesh` / `texture` が GUID なら解決後のパスをキーにする(名前の登録は今までどおり名前がキー) |
@@ -137,7 +137,7 @@ E13 を 3 段に分ける。**E13a: GUID の仕組み**(`.meta`・マニフェ�
 | `aqEngine/ECS/PrefabSerializer.cpp`、`aqEngine/Level/LevelSerializer.cpp`、`aqEngine/Level/LevelEditModel.cpp` | 変更 | `JoinPath`(と複製)で GUID を絶対の参照として解決 | E13a |
 | `aqEngine/Level/LevelManager.cpp` | 変更 | `Load` / `LoadAsync` / `Find` の入口で解決(スロットと自動リロードのキー) | E13a |
 | `aqEngine/Resource/AssetPath.cpp`、`Resource.cpp`(`OpenBinaryReadWithFallback`) | 変更 | 安全網: GUID ならマニフェストのパスにしてから候補を作る | E13a |
-| `aqEngine/Component/ParticleComponentSystem.cpp` | 変更 | `assetPath_` を解決後のパスで持つ | E13a |
+| `aqEngine/Component/ParticleComponentSystem.cpp` | 変更 | `ResolveBundlePath` の基準フォルダを解決後のパスから取る | E13a |
 | `aqEngine/Component/AnimationComponentSystem.cpp` | 変更 | FBX のクリップの候補の前に `model` を解決 | E13a |
 | `Editor/PrefabApply.cpp` | 変更 | `JoinReference` で GUID を解決 | E13a |
 | `Tools/PackageApk/package_apk.ps1` | 変更 | `asset_stamp.txt` に内容のハッシュ | E13a |
@@ -183,15 +183,34 @@ E13 を 3 段に分ける。**E13a: GUID の仕組み**(`.meta`・マニフェ�
 
 Mac / iOS / Android のビルドと実機での確認は、Mac 機で行う(マニフェストがパッケージに入って解決されること)。起動・撮影・合成入力は、ユーザーの指示があってから行う。
 
+## E13a の結果(2026-12-05、Windows 機)
+
+- 実装: 新規 `Resource/AssetManifest.h/.cpp`(`IsAssetGuid`・`IsAssetGuidReference`・`ResolveAssetReference`・`AssetManifest::Reload` / `LoadFromFile` / `FindPath`)と `Editor/AssetDatabase.h/.cpp`。入口の表のとおりに解決を差し込んだ。
+- 入口の洗い出し(18 フィールド): どのフィールドも表のどれかの入口(`ResourceManager::Load`、`LoadImageFile`、`GetMesh`、Registry、`LevelManager`、Animation のインスペクター、Particle の `ResolveBundlePath`)で受けられ、表に足すものは無かった。
+- 実装で設計から変えたこと:
+  - Particle は `assetPath_` を書き換えず、`ResolveBundlePath` の中で解決する(上の表を直した)。
+  - 安全網は `ResolveExistingAssetPath` と `OpenBinaryReadWithFallback` に別々に入れず、両方が通る `BuildAssetPathCandidates` の先頭に 1 か所だけ置いた。シェーダのパス解決もここを通るが、GUID でなければ何も変わらない。
+  - InstancedStaticMesh は `InstancedStaticMesh.cpp` を変えず、`InstancedStaticMeshComponentSystem.h` の `GetMesh` だけを変えた。
+- `AssetDatabase` は、マニフェストと `.meta` を `JsonSerializer::Stringify` で書かずに自前で組み立てる。`JsonValue` のオブジェクトは `unordered_map` でキーの順が決まらず、書くたびに差分が出るため。並びは GUID 順。不正な GUID の振り直しも `reassignedGuids` に数える。
+- Android の印には、ファイルごとのハッシュを同梱の順に連ねたもののハッシュを足した。相対パスはハッシュに入れていない。名前を変えるとマニフェストの中身が変わるので、印も変わる。64 ビットの乗算は `Add-Type` の C# に任せた(PowerShell 5.1 では `[UInt64]` の乗算があふれると例外になるため)。端末側は印の全文を比べているので、変えていない。
+- 確認したこと:
+  - ReflectionTest は Debug 635/635、Release 219/219 で PASS(T18(a) は全構成で 34 件)。
+  - ResourceManager の Unload を GUID で呼ぶ試験は外した。読み込み中のエントリは Unload されず、読み込みを終わらせるには `ResourceManager::Update`(GraphicsDevice を使う)が要るので、画面無しでは試せないため。Unload も Load と同じ `NormalizeResourcePath` でキーを作るので、キーが 1 つになることは Load の試験で確かめた。
+  - MSBuild で Editor(`Editor_Debug` / `Editor_Release`)と Game(D3D12・D3D11 の Debug / Release)がビルドでき、変更したファイルに警告は無い。
+  - Editor の自己テスト(`-editor-selftest`)は Debug / Release とも終了コード 0。
+  - Debug の Editor の起動で `Game/Assets` の 103 ファイルすべてに `.meta` ができ、マニフェストが書かれた。続けて Release の Editor を起動しても、`.meta` とマニフェストの中身と更新時刻は変わらなかった。
+  - Game.exe(D3D12 Release)は起動して 20 秒動き、起動ログに `[asset]` の警告もエラーも無かった。
+- 未確認: Vulkan のビルド(この PC に SDK が無い)、Mac / iOS / Android。
+
 ## 評価チェックリスト
 
 ### E13a GUID の仕組み
 
-- [ ] `Game/Assets` の対象のファイルすべてに `.meta` ができ、既存の GUID は Refresh で変わらない
-- [ ] マニフェストが書かれ、GUID・`"<guid>#サブアセット"`・パスの参照がどれも今と同じファイルを開く
-- [ ] GUID の参照は基準のフォルダに依らずに解決される(参照ノード・サブ Level)
-- [ ] データを変えない状態で、Game.exe と Editor の動作が今までどおり(自己テスト PASS)
-- [ ] T18(a) が PASS
+- [x] `Game/Assets` の対象のファイルすべてに `.meta` ができ、既存の GUID は Refresh で変わらない
+- [x] マニフェストが書かれ、GUID・`"<guid>#サブアセット"`・パスの参照がどれも今と同じファイルを開く(T18(a)。実データの GUID 化は E13b)
+- [x] GUID の参照は基準のフォルダに依らずに解決される(参照ノード・サブ Level)
+- [x] データを変えない状態で、Game.exe と Editor の動作が今までどおり(自己テスト PASS)
+- [x] T18(a) が PASS
 
 ### E13b エディタが GUID で書く
 

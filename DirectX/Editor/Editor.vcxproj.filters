@@ -18,6 +18,7 @@
     <ClCompile Include="CommandHistory.cpp" />
     <ClCompile Include="ConsoleLog.cpp" />
     <ClCompile Include="AssetCatalog.cpp" />
+    <ClCompile Include="AssetDatabase.cpp" />
     <ClCompile Include="PrefabAuthoring.cpp" />
     <ClCompile Include="SceneCamera.cpp" />
     <ClCompile Include="SceneOverlay.cpp" />
@@ -65,6 +66,7 @@
     <ClInclude Include="CommandHistory.h" />
     <ClInclude Include="ConsoleLog.h" />
     <ClInclude Include="AssetCatalog.h" />
+    <ClInclude Include="AssetDatabase.h" />
     <ClInclude Include="PrefabAuthoring.h" />
     <ClInclude Include="SceneCamera.h" />
     <ClInclude Include="SceneOverlay.h" />

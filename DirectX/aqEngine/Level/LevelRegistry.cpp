@@ -24,7 +24,8 @@ namespace aq
 
 		std::shared_ptr<const LevelData> LevelRegistry::Load(std::string_view pathOrId)
 		{
-			const std::string key = Normalize(pathOrId);
+			// GUID ならマニフェストのパスへ直してからキーを作る(キャッシュのキーは解決後のパス。設計書/エディタ/E13_アセットGUID.md 2.)
+			const std::string key = Normalize(res::ResolveAssetReference(pathOrId));
 
 			auto it = cache_.find(key);
 			if (it != cache_.end()) return it->second;

@@ -270,9 +270,18 @@ namespace aq
 			}
 
 
-			/** PrefabSerializer の JoinPath と同じ規則で、dir 基準の rel を結合・正規化する（絶対パスなら rel のまま） */
+			/**
+			 * PrefabSerializer の JoinPath と同じ規則で、dir 基準の rel を結合・正規化する（絶対パスなら rel のまま）。
+			 * GUID なら基準のフォルダを使わずマニフェストのパスを返す（GUID は絶対の参照。設計書/エディタ/E13_アセットGUID.md 2.）
+			 */
 			std::string JoinReferencePath(const std::string& dir, const std::string& rel)
 			{
+				if (res::IsAssetGuidReference(rel)) {
+					std::string resolved = res::ResolveAssetReference(rel);
+					for (char& c : resolved) { if (c == '\\') { c = '/'; } }
+					return resolved;
+				}
+
 				std::string relative = rel;
 				for (char& c : relative) { if (c == '\\') { c = '/'; } }
 				if (IsAbsolutePath(relative) || dir.empty()) { return relative; }

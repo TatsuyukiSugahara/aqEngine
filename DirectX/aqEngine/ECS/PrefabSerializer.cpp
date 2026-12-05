@@ -30,8 +30,11 @@ namespace aq
 			}
 
 			// dir 基準で rel を結合・正規化する。rel が絶対（先頭 '/' or 'X:'）なら rel をそのまま使う。
+			// rel が GUID なら基準のフォルダを使わずマニフェストのパスを返す（GUID は絶対の参照。設計書/エディタ/E13_アセットGUID.md 2.）。
+			// 表に無い GUID はそのまま返り、読み込みで見つからない扱いになる。
 			std::string JoinPath(const std::string& dir, const std::string& rel)
 			{
+				if (res::IsAssetGuidReference(rel)) return NormalizePath(res::ResolveAssetReference(rel));
 				const std::string r = NormalizePath(rel);
 				const bool absolute = (!r.empty() && r[0] == '/') || (r.size() >= 2 && r[1] == ':');
 				if (absolute || dir.empty()) return r;

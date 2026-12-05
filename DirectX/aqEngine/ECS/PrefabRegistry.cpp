@@ -55,7 +55,8 @@ namespace aq
 
 		PrefabId PrefabRegistry::Resolve(std::string_view pathOrGuid)
 		{
-			const std::string norm = Normalize(pathOrGuid);
+			// GUID ならマニフェストのパスへ直してからキーを作る(キャッシュのキーは解決後のパス。設計書/エディタ/E13_アセットGUID.md 2.)
+			const std::string norm = Normalize(res::ResolveAssetReference(pathOrGuid));
 
 			auto cached = keyToId_.find(norm);
 			if (cached != keyToId_.end()) return cached->second;
