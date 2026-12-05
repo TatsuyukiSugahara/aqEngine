@@ -13,18 +13,18 @@ Release/
 *.dll
 
 # Source folders that intentionally use "Debug" in their path
-!DirectX/aqEngine/UI/Debug/
-!DirectX/aqEngine/UI/Debug/**
-!DirectX/aqEngine/Sound/Authoring/Debug/
-!DirectX/aqEngine/Sound/Authoring/Debug/**
+!aqEngine/UI/Debug/
+!aqEngine/UI/Debug/**
+!aqEngine/Sound/Authoring/Debug/
+!aqEngine/Sound/Authoring/Debug/**
 
 # ============================================================
 # サードパーティ コンパイル済みライブラリ / ThirdParty Compiled Libs
 # ============================================================
 
-DirectX/ThirdParty/BulletPhysics/bin/
-DirectX/ThirdParty/BulletPhysics/lib/
-DirectX/ThirdParty/DirectXTex/x64/
+ThirdParty/BulletPhysics/bin/
+ThirdParty/BulletPhysics/lib/
+ThirdParty/DirectXTex/x64/
 
 # ============================================================
 # 個人設定 / Personal / IDE Settings
@@ -49,10 +49,10 @@ DirectX/ThirdParty/DirectXTex/x64/
 
 # Vulkan validation log (runtime)
 vk_debug.log
-# stray imgui.ini when run from DirectX/ (proper one is Game/imgui.ini)
-/DirectX/imgui.ini
+# stray imgui.ini when run from the repository root (proper one is Game/imgui.ini)
+imgui.ini
 # Editor が実行時に書き出すドッキング配置
-DirectX/Game/editor_layout.ini
+Game/editor_layout.ini
 
 # Vulkan SDK installer (~300MB, GitHub 100MB 上限超のため除外。bat が自動DL)
 Tools/SetupVulkan/*.exe
@@ -62,7 +62,7 @@ Tools/SetupVulkan/*.exe
 # ============================================================
 
 # appx / msix パッケージ出力(アプリ パッケージの作成)
-DirectX/AppPackages/
+AppPackages/
 *.appx
 *.appxbundle
 *.msix
@@ -74,17 +74,17 @@ DirectX/AppPackages/
 Generated Files/
 
 # NuGet 復元パッケージ(directxtex_uwp / CppWinRT など。復元で再取得される)
-DirectX/packages/
+packages/
 
 # パッケージ署名用のテスト証明書(秘密鍵はコミットしない)
 *.pfx
 *.cer
 
 # 市販 VFX パック由来のエクスポート産物(再配布回避のためコミットしない)
-DirectX/Game/Assets/Particle/FX_Fireball.particle
-DirectX/Game/Assets/Particle/FX_LightPillar.particle
-DirectX/Game/Assets/Particle/Textures/
-DirectX/Game/Assets/Particle/Meshes/
+Game/Assets/Particle/FX_Fireball.particle
+Game/Assets/Particle/FX_LightPillar.particle
+Game/Assets/Particle/Textures/
+Game/Assets/Particle/Meshes/
 
 # 起動計測ログ (aq::StartupMark がカレントディレクトリに出力)
 startup_timing.log
@@ -95,12 +95,12 @@ build/
 CMakeUserPresets.json
 
 # ビルド時に dxc が生成する SPIR-V(Tools/ShaderCompile/compile_spv.cmake)
-DirectX/aqEngine/Assets/Shader/spv/
+aqEngine/Assets/Shader/spv/
 
 # ビルド時に dxc + spirv-cross が生成する MSL と、その中間の SPIR-V
 # (Tools/ShaderCompile/compile_msl.cmake)。Vulkan 用の spv/ とはシフトが違う別物。
-DirectX/aqEngine/Assets/Shader/msl/
+aqEngine/Assets/Shader/msl/
 
 # iOS 版 MSL(spirv-cross --msl-ios。AQ_MSL_IOS=ON)。方言が違うので macOS 版の
 # msl/ とも別ディレクトリになる。
-DirectX/aqEngine/Assets/Shader/msl-ios/
+aqEngine/Assets/Shader/msl-ios/
