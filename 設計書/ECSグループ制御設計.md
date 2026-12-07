@@ -78,9 +78,46 @@ context.CreateEntity<EnemyComponent, EnemyAIComponent, ...>();
   Prefab・実行時の型リストからの生成でも同じ値が使える)。Chunk(= Archetype)ごとに `entityGroupBits`(持つ型の `EntityGroupBits` の OR)を
   **Chunk を作るときに 1 回だけ**求めて持つ。`AddComponent` / `RemoveComponent` はエンティティが別の Chunk へ移るだけなので、
   自動で追従する。エンティティごとの記憶は要らない。
-- `CreateEntity<Args...>(entityBits)` のような生成時の引数は付けない。個別に足したいときだけ §2.2 の `SetGroupBits`(自動のビットに OR される)。
+- `CreateEntity<Args...>(entityBits)` のような生成時の引数は付けない。個別に足したいときだけ §2.3 の `SetGroupBits`(自動のビットに OR される)。
 
-### 2.2 EntityManager の API
+### 2.2 ビットの一元管理(`GroupTypes.h`)
+
+ビットの定義は**アプリ側の 1 つのヘッダ**(例: `Game/Application/GroupTypes.h`。`ActorTypes.h` などの名前でもよい)に集める。
+コンポーネントの宣言・`PauseGroups`・`SetHiddenMask` はすべてここの名前を使い、数値を直接書かない。
+エンジンは、そのヘッダを書きやすくする**補助だけ**を持つ(ビットの意味は持たない)。
+
+| エンジンの補助(`ECS/GroupMask.h`) | 内容 |
+|---|---|
+| `using GroupMask = uint32_t;`、`constexpr GroupMask GroupBit(uint32_t index)` | `1u << index`。`index` が範囲外(32 以上)ならコンパイルエラー(`static_assert` / `consteval`) |
+| `constexpr bool GroupMasksAreUnique(std::initializer_list<GroupMask>)` | 並べたビットが重ならず、どれも 1 ビットだけかを確かめる(`static_assert` に渡す) |
+| `GroupRegistry::SetName(uint32_t index, const char*)`(デバッグ用。任意) | ビット番号に名前を付ける。デバッグ UI とログで「ENEMY」のように表示する。登録しなくても動く |
+
+```cpp
+// Game/Application/GroupTypes.h : アプリのビットの一覧(ここだけを見れば全部わかる)
+#pragma once
+#include "ECS/GroupMask.h"
+
+namespace app::group
+{
+    // 対象(エンティティ。コンポーネントの EntityGroupBits で自動で付く)
+    constexpr aq::ecs::GroupMask PLAYER     = aq::ecs::GroupBit(0);
+    constexpr aq::ecs::GroupMask ENEMY      = aq::ecs::GroupBit(1);
+    constexpr aq::ecs::GroupMask PROJECTILE = aq::ecs::GroupBit(2);
+    // 処理(コンポーネントの GroupBits。その型を走査する System にだけ効く)
+    constexpr aq::ecs::GroupMask AI         = aq::ecs::GroupBit(8);
+    constexpr aq::ecs::GroupMask FX         = aq::ecs::GroupBit(9);
+
+    // まとまり(OR で作る)
+    constexpr aq::ecs::GroupMask ACTORS     = PLAYER | ENEMY | PROJECTILE;
+
+    static_assert(aq::ecs::GroupMasksAreUnique({ PLAYER, ENEMY, PROJECTILE, AI, FX }), "グループのビットが重なっている");
+}
+```
+
+- 起動時に `GroupRegistry::SetName` で名前を付ける呼び出しは、`GroupTypes.h` に対の `GroupTypes.cpp`(`RegisterGroupNames()`)を置いて 1 か所にまとめる。
+- 「対象」と「処理」でビット番号の範囲を分けるのは、アプリの規則(エンジンは区別しない)。
+
+### 2.3 EntityManager の API
 
 `aq::ecs::EntityManager`(`EntityContext` の同名の窓口も足す。`Entity` ラッパーに `GetGroupBits` / `SetGroupBits` を足す)。
 
@@ -117,7 +154,7 @@ context.CreateEntity<EnemyComponent, EnemyAIComponent, ...>();
 
 | 新しい走査 | 飛ばす条件 | 使うところ |
 |---|---|---|
-| `ForeachActive<Cs...>(func)` | 型: `OR(Cs の GroupBits) & 停止マスク` なら走査ごと飛ばす。行: `IsFrozen(id)`(§2.2) | 止めたい System(エンジンの Animation・Particle の更新、ゲームの移動・AI・弾など) |
+| `ForeachActive<Cs...>(func)` | 型: `OR(Cs の GroupBits) & 停止マスク` なら走査ごと飛ばす。行: `IsFrozen(id)`(§2.3) | 止めたい System(エンジンの Animation・Particle の更新、ゲームの移動・AI・弾など) |
 | `ForeachVisible<Cs...>(func)` | 型: `OR(Cs の GroupBits) & 描画停止マスク` なら走査ごと飛ばす。行: `(entityBits & 描画停止マスク) != 0` | `BodyComponentSystem.cpp` の描画用の収集(`BuildRenderFrame`)の `Foreach<…MeshComponent>`・Decal・Particle・Instanced |
 
 - 実装は `EntityView` に `ForEachFiltered`(判定関数を取る)を足し、上の 2 つはその薄い版にする。判定は `EntityManager` の
@@ -163,15 +200,18 @@ System 全体を止める場合は、既存の `GetRunModes()` が使える(今�
 | E-04 | 隠す(描画停止)の意味 | 全パスで描かない(影も出ない) |
 | E-05 | コンポーネントのビットの意味 | 「そのコンポーネントを**走査する System**が止まる」(エンティティ全体は止まらない。同じエンティティを走査する別の System は動く) |
 | E-06 | コンポーネントのビットをデータ(Prefab / リフレクション)でも持つか | 持たない(コード側の宣言だけ。実行時に変えられない)。実行時に変えたいものは `SetGroupBits` で表す |
+| E-08 | ビットの一元管理 | アプリ側の `GroupTypes.h` に集める。エンジンは `GroupMask.h`(`GroupBit`・重複確認)と、デバッグ用の `GroupRegistry::SetName` を持つ |
 | E-07 | エンティティのビットの付け方 | コンポーネントの `EntityGroupBits` で**自動**(生成・Add/Remove に追従)。個別の `SetGroupBits` は足したいときだけ |
 
 ## 9. チェックポイント
 
+- [ ] ビットの数値がアプリの `GroupTypes.h` 以外に書かれていない(コンポーネントの宣言も `PauseGroups` もその名前を使う)
+- [ ] `GroupTypes.h` の `static_assert`(重複確認)が、わざとビットを重ねると失敗する
 - [ ] 既存の `Foreach` の挙動が変わっていない(オプトインの走査だけが判定する)
 - [ ] `GroupBits` / `EntityGroupBits` を書かないコンポーネントは 0 として扱われ、既存のコンポーネントを書き換えなくてよい
 - [ ] 2 つの値が型情報へ写り、Prefab・実行時の型リストからの生成でも同じ値で Chunk の `entityGroupBits` が決まる
 - [ ] `AddComponent` / `RemoveComponent` のあと、移った Chunk の `entityGroupBits` でそのまま判定される(エンティティごとの再設定が要らない)
-- [ ] 型のビットで走査ごと飛ばす場合も、エンティティのビットで 1 行ずつ飛ばす場合も、止まる条件が同じ式になっている(§2.2)
+- [ ] 型のビットで走査ごと飛ばす場合も、エンティティのビットで 1 行ずつ飛ばす場合も、止まる条件が同じ式になっている(§2.3)
 - [ ] 判定が `iterationMutex_` のリードロックの内側で、スロット表の読み取りだけで済んでいる
 - [ ] 停止マスクがフレームの先頭で確定し、System が動いている間に変わらない
 - [ ] `RequestFreeze*` が System(ワーカースレッド)から安全に呼べる(`commandMutex_`)
