@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ECS グループ制御(一時停止・描画停止・ヒットストップ)の仕組み</title>
+<style>
+  :root { color-scheme: light dark; --bg:#fff; --fg:#1d2330; --muted:#5d6678; --line:#c9d0de; --card:#f5f7fb;
+          --a:#2f6fed; --b:#e0762b; --c:#2a9d6f; --d:#c93a6b; --stop:#d9434e; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14171f; --fg:#e8ebf3; --muted:#9aa3b5; --line:#343b4d; --card:#1c212c;
+          --a:#6c9bff; --b:#ff9b57; --c:#4fcb98; --d:#ff7aa6; --stop:#ff6b75; } }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.7 "Segoe UI","Hiragino Sans","Yu Gothic UI",sans-serif; }
+  main { max-width:980px; margin:0 auto; padding:28px 20px 80px; }
+  h1 { font-size:26px; margin:0 0 6px; }
+  h2 { font-size:20px; margin:46px 0 10px; padding-top:10px; border-top:1px solid var(--line); }
+  .lead { color:var(--muted); margin:0 0 20px; }
+  figure { margin:14px 0 6px; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; }
+  figure svg { width:100%; height:auto; display:block; }
+  figcaption { color:var(--muted); font-size:13px; margin-top:8px; }
+  svg text { fill:currentColor; font-family:inherit; }
+  pre { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px 14px; overflow-x:auto; font-size:13px; line-height:1.55; }
+  code { font-family:Consolas,"Cascadia Mono",monospace; }
+  table { border-collapse:collapse; width:100%; font-size:14px; margin:10px 0; }
+  th,td { border:1px solid var(--line); padding:6px 10px; text-align:left; vertical-align:top; }
+  th { background:var(--card); }
+  .tag { display:inline-block; padding:0 8px; border-radius:10px; font-size:12px; color:#fff; }
+  .note { background:var(--card); border-left:4px solid var(--a); padding:8px 12px; border-radius:4px; margin:10px 0; }
+</style>
+</head>
+<body>
+<main>
+<h1>ECS グループ制御の仕組み</h1>
+<p class="lead">一時停止・描画停止・ヒットストップを、アプリが決める「ビット(数値)」で <code>EntityManager</code> に指示する設計の図解です。
+正本は <code>Engine/設計書/ECSグループ制御設計.md</code>(承認待ち)。</p>
+
+<h2>1. 全体像:ビットを 2 か所に付け、マスクで止める</h2>
+<figure>
+<svg viewBox="0 0 900 360" role="img" aria-label="エンティティのビットとコンポーネントのビットが、停止マスクと描画停止マスクに当たると、System の走査と描画の収集が飛ばされる">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+  <!-- left: where bits live -->
+  <rect x="10" y="20" width="290" height="150" rx="10" fill="none" stroke="var(--a)" stroke-width="2"/>
+  <text x="24" y="46" font-size="15" font-weight="700">① エンティティに付ける</text>
+  <text x="24" y="68" font-size="12">生成のとき / SetGroupBits で付ける(複数ビット可)</text>
+  <rect x="24" y="84" width="120" height="30" rx="5" fill="var(--a)" opacity=".18" stroke="var(--a)"/><text x="34" y="104" font-size="13">プレイヤー  PLAYER</text>
+  <rect x="154" y="84" width="130" height="30" rx="5" fill="var(--a)" opacity=".18" stroke="var(--a)"/><text x="164" y="104" font-size="13">敵  ENEMY</text>
+  <text x="24" y="140" font-size="12">例: 「敵だけ止める」「プレイヤーだけ止める」</text>
+  <text x="24" y="158" font-size="12">実行時に変えられる(ビットはスロットに持つ)</text>
+
+  <rect x="10" y="195" width="290" height="150" rx="10" fill="none" stroke="var(--b)" stroke-width="2"/>
+  <text x="24" y="221" font-size="15" font-weight="700">② コンポーネントの型に付ける</text>
+  <text x="24" y="243" font-size="12">コンポーネントを作るとき GroupBits を宣言</text>
+  <rect x="24" y="259" width="120" height="30" rx="5" fill="var(--b)" opacity=".18" stroke="var(--b)"/><text x="34" y="279" font-size="13">EnemyAI  → AI</text>
+  <rect x="154" y="259" width="130" height="30" rx="5" fill="var(--b)" opacity=".18" stroke="var(--b)"/><text x="164" y="279" font-size="13">Emitter → FX</text>
+  <text x="24" y="315" font-size="12">例: 「AI だけ止める(アニメは動く)」</text>
+  <text x="24" y="333" font-size="12">コード側の宣言で、実行時は変えない</text>
+
+  <!-- middle: masks -->
+  <rect x="350" y="105" width="190" height="150" rx="10" fill="var(--card)" stroke="var(--line)" stroke-width="2"/>
+  <text x="445" y="132" font-size="15" font-weight="700" text-anchor="middle">EntityManager</text>
+  <text x="445" y="158" font-size="13" text-anchor="middle">停止マスク PausedMask</text>
+  <text x="445" y="180" font-size="13" text-anchor="middle">描画停止マスク HiddenMask</text>
+  <text x="445" y="202" font-size="13" text-anchor="middle">時限の停止(ヒットストップ)</text>
+  <text x="445" y="236" font-size="11" text-anchor="middle" style="fill:var(--muted)">フレームの先頭で確定</text>
+  <line x1="300" y1="95" x2="348" y2="150" stroke="currentColor" stroke-width="1.6" marker-end="url(#ar)"/>
+  <line x1="300" y1="270" x2="348" y2="215" stroke="currentColor" stroke-width="1.6" marker-end="url(#ar)"/>
+  <text x="318" y="100" font-size="11">OR</text>
+
+  <!-- right -->
+  <rect x="600" y="40" width="290" height="110" rx="10" fill="none" stroke="var(--c)" stroke-width="2"/>
+  <text x="614" y="66" font-size="15" font-weight="700">ForeachActive&lt;Cs...&gt;</text>
+  <text x="614" y="88" font-size="12">止めたい System が使う走査</text>
+  <text x="614" y="108" font-size="12">当たったら走査ごと / 行ごとに飛ばす</text>
+  <text x="614" y="130" font-size="12">例: 移動・AI・アニメ・パーティクル更新</text>
+  <rect x="600" y="210" width="290" height="110" rx="10" fill="none" stroke="var(--d)" stroke-width="2"/>
+  <text x="614" y="236" font-size="15" font-weight="700">ForeachVisible&lt;Cs...&gt;</text>
+  <text x="614" y="258" font-size="12">描画の収集(BuildRenderFrame)が使う</text>
+  <text x="614" y="278" font-size="12">当たったら描画アイテムを作らない</text>
+  <text x="614" y="300" font-size="12">(影・G-Buffer・フォワード全パスで消える)</text>
+  <line x1="540" y1="150" x2="598" y2="105" stroke="currentColor" stroke-width="1.6" marker-end="url(#ar)"/>
+  <line x1="540" y1="215" x2="598" y2="262" stroke="currentColor" stroke-width="1.6" marker-end="url(#ar)"/>
+</svg>
+<figcaption>ビットの意味(PLAYER / ENEMY / AI / FX…)はアプリが決める。エンジンはマスクと照らして飛ばすだけ。既存の <code>Foreach</code> は変えない(全員を走査)。</figcaption>
+</figure>
+
+<h2>2. 止まるかどうかの判定</h2>
+<p>止める System が <code>ForeachActive&lt;Transform, EnemyAI&gt;</code> を呼んだとき、1 行(1 エンティティ)ごとに次の式で判定します。</p>
+<pre><code>止まる  =  ((エンティティのビット | 走査した型の GroupBits の OR) &amp; 有効な停止マスク) != 0
+        ||  そのエンティティの freezeRemaining &gt; 0     ← 1 体だけ止める時限</code></pre>
+<figure>
+<svg viewBox="0 0 900 250" role="img" aria-label="停止マスクが AI のとき、EnemyAI を走査する System は走査ごと止まり、描画の System は動く。停止マスクが ENEMY のとき、敵エンティティの行だけ飛ばされる">
+  <text x="10" y="22" font-size="14" font-weight="700">例 A:停止マスク = AI(コンポーネントの型で止める)</text>
+  <rect x="10" y="34" width="430" height="70" rx="8" fill="none" stroke="var(--stop)" stroke-width="2"/>
+  <text x="24" y="58" font-size="13">System「敵 AI」 ForeachActive&lt;Transform, EnemyAI&gt;</text>
+  <text x="24" y="80" font-size="13">EnemyAI の GroupBits = AI → マスクに当たる</text>
+  <text x="24" y="98" font-size="13" style="fill:var(--stop)" font-weight="700">→ 走査ごと実行しない(1 行も見ない)</text>
+  <rect x="460" y="34" width="430" height="70" rx="8" fill="none" stroke="var(--c)" stroke-width="2"/>
+  <text x="474" y="58" font-size="13">System「アニメ」 ForeachActive&lt;Skeletal, Animation&gt;</text>
+  <text x="474" y="80" font-size="13">どちらの GroupBits も 0 → 当たらない</text>
+  <text x="474" y="98" font-size="13" style="fill:var(--c)" font-weight="700">→ 通常どおり動く(エンティティ全体は止まらない)</text>
+
+  <text x="10" y="140" font-size="14" font-weight="700">例 B:停止マスク = ENEMY(エンティティのビットで止める)</text>
+  <g font-size="12">
+    <rect x="10" y="154" width="210" height="34" rx="5" fill="var(--c)" opacity=".18" stroke="var(--c)"/><text x="20" y="176">行1 プレイヤー(PLAYER)→ 動く</text>
+    <rect x="232" y="154" width="210" height="34" rx="5" fill="var(--stop)" opacity=".18" stroke="var(--stop)"/><text x="242" y="176">行2 スライム(ENEMY)→ 飛ばす</text>
+    <rect x="454" y="154" width="210" height="34" rx="5" fill="var(--stop)" opacity=".18" stroke="var(--stop)"/><text x="464" y="176">行3 ゴーレム(ENEMY)→ 飛ばす</text>
+    <rect x="676" y="154" width="214" height="34" rx="5" fill="var(--c)" opacity=".18" stroke="var(--c)"/><text x="686" y="176">行4 弾(ビット 0)→ 動く</text>
+  </g>
+  <text x="10" y="222" font-size="12" style="fill:var(--muted)">ビット 0 のものは、マスクがどうであっても止まらない(既存のコードは何も変わらない)</text>
+</svg>
+<figcaption>型のビットは「その System を」、エンティティのビットは「そのエンティティを」止める。同じマスクで両方が効く。</figcaption>
+</figure>
+
+<h2>3. Component を作るときの設定</h2>
+<pre><code>// アプリ側のビット定義(意味はアプリが決める)
+namespace app::group {
+    constexpr aq::ecs::GroupMask PLAYER = 1u &lt;&lt; 0, ENEMY = 1u &lt;&lt; 1, AI = 1u &lt;&lt; 2, FX = 1u &lt;&lt; 3;
+}
+
+class EnemyAIComponent : public aq::ecs::IComponent
+{
+    ecsComponent(app::EnemyAIComponent);
+public:
+    static constexpr aq::ecs::GroupMask GroupBits = app::group::AI;   // ← 作るときに宣言(書かなければ 0)
+};
+
+// 生成のときにエンティティへ付ける
+context.CreateEntity&lt;EnemyAIComponent, ...&gt;(app::group::ENEMY);
+
+// 使う側
+em.PauseGroups(app::group::ENEMY | app::group::AI);   // 敵と AI を止める
+em.ResumeGroups(app::group::ENEMY | app::group::AI);
+em.SetHiddenMask(app::group::FX);                      // 演出を描かない</code></pre>
+
+<h2>4. 1 フレームの流れ</h2>
+<figure>
+<svg viewBox="0 0 900 150" role="img" aria-label="EntityContext の Update の先頭で、遅延した止める要求の適用、時限の更新、マスクの確定を行ってから System を実行し、最後に遅延コマンドを反映する">
+  <defs><marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+  <g font-size="12">
+    <rect x="10" y="30" width="165" height="70" rx="8" fill="var(--card)" stroke="var(--line)"/><text x="92" y="58" text-anchor="middle" font-weight="700">① 要求の適用</text><text x="92" y="78" text-anchor="middle">RequestFreeze*</text><text x="92" y="92" text-anchor="middle">(前フレームに積んだ)</text>
+    <rect x="195" y="30" width="165" height="70" rx="8" fill="var(--card)" stroke="var(--line)"/><text x="277" y="58" text-anchor="middle" font-weight="700">② 時限を進める</text><text x="277" y="78" text-anchor="middle">実時間 dt を引く</text><text x="277" y="92" text-anchor="middle">切れたものを外す</text>
+    <rect x="380" y="30" width="165" height="70" rx="8" fill="var(--card)" stroke="var(--line)"/><text x="462" y="58" text-anchor="middle" font-weight="700">③ マスクを確定</text><text x="462" y="78" text-anchor="middle">常時 | 時限の OR</text><text x="462" y="92" text-anchor="middle">(以後は読むだけ)</text>
+    <rect x="565" y="30" width="165" height="70" rx="8" fill="var(--c)" opacity=".2" stroke="var(--c)"/><text x="647" y="58" text-anchor="middle" font-weight="700">④ System 実行</text><text x="647" y="78" text-anchor="middle">ワーカースレッド並列</text><text x="647" y="92" text-anchor="middle">命中で RequestFreeze</text>
+    <rect x="750" y="30" width="140" height="70" rx="8" fill="var(--card)" stroke="var(--line)"/><text x="820" y="58" text-anchor="middle" font-weight="700">⑤ Flush</text><text x="820" y="78" text-anchor="middle">遅延コマンド反映</text><text x="820" y="92" text-anchor="middle">(次フレームの①へ)</text>
+  </g>
+  <g stroke="currentColor" stroke-width="1.6" marker-end="url(#ar2)"><line x1="175" y1="65" x2="193" y2="65"/><line x1="360" y1="65" x2="378" y2="65"/><line x1="545" y1="65" x2="563" y2="65"/><line x1="730" y1="65" x2="748" y2="65"/></g>
+  <text x="10" y="130" font-size="12" style="fill:var(--muted)">System が動いている間はマスクが変わらないので、スレッド間の競合が起きない。命中したフレームの次のフレームから止まる(既存の遅延コマンドと同じ流儀)。</text>
+</svg>
+<figcaption>停止の要求は System(ワーカースレッド)から安全に積める。反映は次フレームの先頭。</figcaption>
+</figure>
+
+<h2>5. ヒットストップ:攻撃した側と受けた側だけ止める</h2>
+<figure>
+<svg viewBox="0 0 900 230" role="img" aria-label="命中した瞬間に、攻撃したプレイヤーと受けた敵だけが 0.06 秒止まり、ほかの敵、弾、カメラ、UI は動き続ける。時間は実時間で減る">
+  <g font-size="12">
+    <text x="10" y="30" font-weight="700">時間 →</text>
+    <line x1="120" y1="26" x2="880" y2="26" stroke="currentColor" stroke-width="1.4"/>
+    <line x1="330" y1="16" x2="330" y2="214" stroke="var(--stop)" stroke-dasharray="4 4"/>
+    <text x="334" y="40" style="fill:var(--stop)">命中(RequestFreezeEntity ×2)</text>
+    <line x1="520" y1="16" x2="520" y2="214" stroke="var(--c)" stroke-dasharray="4 4"/>
+    <text x="524" y="40" style="fill:var(--c)">時限が切れて再開(0.06 秒)</text>
+
+    <text x="10" y="82">攻撃したプレイヤー</text>
+    <rect x="120" y="68" width="210" height="22" rx="4" fill="var(--c)" opacity=".35"/><text x="130" y="84">動く</text>
+    <rect x="330" y="68" width="190" height="22" rx="4" fill="var(--stop)" opacity=".4"/><text x="340" y="84">止まる(アニメも止まる)</text>
+    <rect x="520" y="68" width="360" height="22" rx="4" fill="var(--c)" opacity=".35"/><text x="530" y="84">動く</text>
+
+    <text x="10" y="116">攻撃を受けた敵</text>
+    <rect x="120" y="102" width="210" height="22" rx="4" fill="var(--c)" opacity=".35"/>
+    <rect x="330" y="102" width="190" height="22" rx="4" fill="var(--stop)" opacity=".4"/><text x="340" y="118">止まる</text>
+    <rect x="520" y="102" width="360" height="22" rx="4" fill="var(--c)" opacity=".35"/>
+
+    <text x="10" y="150">ほかの敵・弾</text>
+    <rect x="120" y="136" width="760" height="22" rx="4" fill="var(--c)" opacity=".35"/><text x="130" y="152">動き続ける(グループでなく 1 体単位で止めるため)</text>
+
+    <text x="10" y="184">カメラ・UI・演出</text>
+    <rect x="120" y="170" width="760" height="22" rx="4" fill="var(--c)" opacity=".35"/><text x="130" y="186">動き続ける(画面揺れなどを重ねられる)</text>
+  </g>
+</svg>
+<figcaption>1 体単位(<code>RequestFreezeEntity</code>)とグループ単位(<code>RequestFreezeGroups</code>)の両方を用意する。連続ヒットは「足さずに長い方」を取り、時限は実時間で減るので止まったまま戻らない事故がない。</figcaption>
+</figure>
+
+<h2>6. 既存コードへの影響</h2>
+<table>
+<tr><th>対象</th><th>変更</th><th>理由</th></tr>
+<tr><td><code>Foreach</code>(既存)</td><td>変えない</td><td>既存の System の挙動を変えないため。オプトインの <code>ForeachActive</code> / <code>ForeachVisible</code> だけが判定する</td></tr>
+<tr><td>Chunk・Archetype</td><td>変えない</td><td>ビットはスロット表(<code>EntitySlot</code>)に持つ。タグを変えても構造変更にならない</td></tr>
+<tr><td>AnimationSystem・パーティクル更新</td><td><code>ForeachActive</code> に</td><td>ヒットストップでアニメが止まる見た目の核</td></tr>
+<tr><td>描画の収集(BodyComponentSystem)</td><td><code>ForeachVisible</code> に</td><td>隠すマスクを効かせる</td></tr>
+<tr><td>Transform 階層・Spawn</td><td>変えない</td><td>止める必要が無い</td></tr>
+<tr><td>MagicDungeon</td><td>後続(フェーズ G)</td><td><code>gameplayPaused</code> をマスクへ置き換え、命中でヒットストップ</td></tr>
+</table>
+
+<h2>7. 決めてほしいこと(設計書 §8)</h2>
+<table>
+<tr><th>ID</th><th>内容</th><th>仮決め</th></tr>
+<tr><td>E-01</td><td>ビット幅</td><td><code>uint32_t</code>(32 種類)。<code>using GroupMask</code> にして後で拡張できる</td></tr>
+<tr><td>E-02</td><td>1 体だけ止める</td><td>入れる(攻撃側と受け側の 2 体だけのヒットストップに要る)</td></tr>
+<tr><td>E-03</td><td>自動で止まる System</td><td>Animation とパーティクル更新だけ(物理・サウンドは範囲外)</td></tr>
+<tr><td>E-04</td><td>隠すの意味</td><td>全パスで描かない(影も出ない)</td></tr>
+<tr><td>E-05</td><td>コンポーネントのビットの意味</td><td>「そのコンポーネントを走査する System が止まる」(エンティティ全体は止めない)</td></tr>
+<tr><td>E-06</td><td>コンポーネントのビットをデータでも持つか</td><td>持たない(コードの宣言だけ)</td></tr>
+</table>
+<div class="note">承認または修正指示をもらえれば、E1(コア)→ E2(エンジンの System)の順に実装します。</div>
+</main>
+</body>
+</html>

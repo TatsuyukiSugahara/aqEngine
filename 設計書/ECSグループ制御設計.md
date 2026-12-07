@@ -1,10 +1,18 @@
 # ECS グループ制御設計(一時停止・描画停止・ヒットストップ)
 
-> 対象コミット: 81a79e4 / 最終更新: 2026-12-07 / **状態: 設計(ユーザー承認待ち)**
+> 対象コミット: bf49c0f / 最終更新: 2026-12-07 / **状態: 設計(ユーザー承認待ち)**
 
-エンティティに、アプリが意味を決める**グループビット**(数値)を持たせ、`EntityManager` に対して
-「このビットを持つエンティティを止める」「描画しない」「指定した秒数だけ止める(ヒットストップ)」を指示できるようにする。
-ビットの意味(プレイヤー・敵・弾など)はアプリ側で決める。エンジンは意味を持たない。
+**エンティティ**と**コンポーネントの型**に、アプリが意味を決める**グループビット**(数値)を持たせ、`EntityManager` に対して
+「このビットに当たるものを止める」「描画しない」「指定した秒数だけ止める(ヒットストップ)」を指示できるようにする。
+ビットの意味(プレイヤー・敵・弾・AI・演出など)はアプリ側で決める。エンジンは意味を持たない。
+
+止める対象は 2 通りで指定でき、同じマスクで一緒に使える。
+
+- **エンティティに付けたビット**: 「このエンティティ(プレイヤー・敵など)を止める」。生成のときに付ける。
+- **コンポーネントの型に付けたビット**: 「このコンポーネントを処理する System を止める」(例: AI コンポーネントだけ止めても、
+  描画やアニメは動く)。**コンポーネントを定義するときに宣言する**(§2.1)。
+
+図解(ブラウザで開く): [ECSグループ制御設計図.html](ECSグループ制御設計図.html)
 
 ## 0. 要求と結論
 
@@ -13,6 +21,7 @@
 | 一時停止などをエンジン機能で足したい | 実現できる。`Foreach` の走査でエンティティごとに「止めるか」を判定する |
 | タグなどの数値はアプリ側で決め、数値(bit)で渡したい | `uint32_t` のビットマスク。エンジンは予約ビットを持たない |
 | `EntityManager` に対して、指定した対象を止める | `SetPausedMask` / `PauseGroups` / `ResumeGroups`(§2) |
+| Component を作るときに設定できる / このコンポーネントに対して止める | コンポーネントの定義に `GroupBits` を宣言する(§2.1)。そのビットを止めると、そのコンポーネントを走査する System が止まる(§4) |
 | 描画も同じように | `SetHiddenMask`(描画する側の走査で判定。§4) |
 | ヒットストップ | 「指定した秒数だけ止める」時限版を同じ仕組みに載せる。グループ単位と、1 体単位の両方(§3) |
 
@@ -30,19 +39,47 @@
 
 ## 2. API
 
+### 2.1 コンポーネントのグループビットの宣言(Component を作るときに設定)
+
+コンポーネントのクラスに `static constexpr GroupMask GroupBits` を書く。書かなければ 0(どのマスクにも当たらない)。
+値はアプリが決める定数(エンジンは意味を持たない)。
+
+```cpp
+// アプリ側の定数(例)
+namespace app::group { constexpr aq::ecs::GroupMask PLAYER = 1u << 0, ENEMY = 1u << 1, AI = 1u << 2, FX = 1u << 3; }
+
+class EnemyAIComponent : public aq::ecs::IComponent
+{
+    ecsComponent(app::EnemyAIComponent);
+public:
+    static constexpr aq::ecs::GroupMask GroupBits = app::group::AI;   // ← 作るときに宣言する
+    ...
+};
+```
+
+- 読み出しは `ComponentGroupBits<T>::value`(`GroupBits` が無ければ 0)。コンパイル時に決まり、実行時の費用は無い。
+- 1 つのコンポーネントに複数のビットを OR で付けられる。
+- 生成のときにエンティティへ付ける版も用意する: `CreateEntity<Args...>(GroupMask entityBits = 0)` /
+  `RequestCreateEntity<Args...>(onCreated, entityBits)`(§2.2 の `SetGroupBits` を生成の中で呼ぶ糖衣)。
+
+### 2.2 EntityManager の API
+
 `aq::ecs::EntityManager`(`EntityContext` の同名の窓口も足す。`Entity` ラッパーに `GetGroupBits` / `SetGroupBits` を足す)。
 
 | API | 動作 | 呼べる場所 |
 |---|---|---|
-| `void SetGroupBits(const EntityHandle&, uint32_t bits)` / `uint32_t GetGroupBits(const EntityHandle&) const` | エンティティのグループビット(既定 0)。複数のビットを同時に持てる | メインスレッド(Update の外)と `RequestCreateEntity` の `onCreated` の中 |
+| `void SetGroupBits(const EntityHandle&, GroupMask bits)` / `GroupMask GetGroupBits(const EntityHandle&) const` | エンティティのグループビット(既定 0)。複数のビットを同時に持てる | メインスレッド(Update の外)と `RequestCreateEntity` の `onCreated` の中 |
 | `void SetPausedMask(uint32_t)` / `PauseGroups(uint32_t)` / `ResumeGroups(uint32_t)` / `uint32_t GetPausedMask() const` | 常時の停止マスク。`PauseGroups` は OR、`ResumeGroups` は AND NOT | メインスレッド(Update の外) |
 | `void SetHiddenMask(uint32_t)` / `GetHiddenMask() const` | 常時の描画停止マスク | メインスレッド(Update の外) |
 | `void RequestFreezeGroups(uint32_t mask, float seconds)` | 指定のビットを持つエンティティを `seconds` 秒止める(ヒットストップ) | どのスレッドからでもよい(遅延コマンド。反映は次のフレームから) |
 | `void RequestFreezeEntity(const EntityHandle&, float seconds)` | 1 体だけを `seconds` 秒止める | 同上 |
 | `bool IsFrozen(EntityID) const` | 判定(§3) | 走査の中 |
 
-- **止まる条件**: `(groupBits & 有効な停止マスク) != 0` または `freezeRemaining > 0`。グループビットが 0 のエンティティは、
-  停止マスクがどうであっても止まらない。
+- `GroupMask` は `using GroupMask = uint32_t;`(E-01)。
+- **止まる条件**(走査 `ForeachActive<Cs...>` の 1 行ごと): `((entityBits | OR(Cs の GroupBits)) & 有効な停止マスク) != 0`、
+  または `freezeRemaining > 0`。ビットが 0 のものは、停止マスクがどうであっても止まらない。
+  `OR(Cs の GroupBits)` は走査に渡した型だけで決まるコンパイル時の定数なので、**その System が走査する型が止められていれば、
+  1 行も見ずに走査ごと飛ばせる**(エンティティごとの判定は、エンティティにビットが付いているときだけ)。
 - 時限版を重ねたとき(連続ヒット)は、残り時間を**足さず、長い方にする**(`max`)。同じマスクの二重登録も 1 つにまとめる。
 - `RequestFreeze*` の `seconds` は 0 以下なら何もしない。止める対象が破棄されたら、時限も破棄する。
 
@@ -62,8 +99,8 @@
 
 | 新しい走査 | 飛ばす条件 | 使うところ |
 |---|---|---|
-| `ForeachActive<Cs...>(func)` | `IsFrozen(id)` | 止めたい System(エンジンの Animation・Particle の更新、ゲームの移動・AI・弾など) |
-| `ForeachVisible<Cs...>(func)` | `(groupBits & hiddenMask) != 0` | `BodyComponentSystem.cpp` の描画用の収集(`BuildRenderFrame`)の `Foreach<…MeshComponent>`・Decal・Particle・Instanced |
+| `ForeachActive<Cs...>(func)` | 型: `OR(Cs の GroupBits) & 停止マスク` なら走査ごと飛ばす。行: `IsFrozen(id)`(§2.2) | 止めたい System(エンジンの Animation・Particle の更新、ゲームの移動・AI・弾など) |
+| `ForeachVisible<Cs...>(func)` | 型: `OR(Cs の GroupBits) & 描画停止マスク` なら走査ごと飛ばす。行: `(entityBits & 描画停止マスク) != 0` | `BodyComponentSystem.cpp` の描画用の収集(`BuildRenderFrame`)の `Foreach<…MeshComponent>`・Decal・Particle・Instanced |
 
 - 実装は `EntityView` に `ForEachFiltered`(判定関数を取る)を足し、上の 2 つはその薄い版にする。判定は `EntityManager` の
   `const` メンバ(スロット表の読み取りだけ)なので、既存の `iterationMutex_` のリードロックの内側でそのまま呼べる。
@@ -94,7 +131,7 @@ System 全体を止める場合は、既存の `GetRunModes()` が使える(今�
 ## 7. 互換と範囲外
 
 - 既定は `groupBits = 0`・マスク 0 なので、何も足さなければ今までと同じ挙動。
-- 範囲外(今回はやらない): グループビットの Prefab / シーン保存、エディタでの表示と編集、`uint64_t` への拡張、
+- 範囲外(今回はやらない): エンティティのグループビットの Prefab / シーン保存、エディタでの表示と編集、`uint64_t` への拡張、
   物理(Bullet)の停止、サウンドの停止。
 - スロットを再利用するとき(破棄 → 新規作成)は、`groupBits` と `freezeRemaining` を 0 に戻す。
 
@@ -106,10 +143,14 @@ System 全体を止める場合は、既存の `GetRunModes()` が使える(今�
 | E-02 | 1 体だけ止める(`RequestFreezeEntity`)を入れるか | 入れる(攻撃した側と受けた側だけを止めるヒットストップに要る。グループ単位だけでは「その 2 体だけ」ができない) |
 | E-03 | エンジンの System のうち自動で止まるもの | Animation とパーティクルの更新だけ。物理・サウンドは範囲外 |
 | E-04 | 隠す(描画停止)の意味 | 全パスで描かない(影も出ない) |
+| E-05 | コンポーネントのビットの意味 | 「そのコンポーネントを**走査する System**が止まる」(エンティティ全体は止まらない。同じエンティティを走査する別の System は動く) |
+| E-06 | コンポーネントのビットをデータ(Prefab / リフレクション)でも持つか | 持たない(コード側の宣言だけ。実行時に変えられない)。実行時に変えたいものはエンティティのビットで表す |
 
 ## 9. チェックポイント
 
 - [ ] 既存の `Foreach` の挙動が変わっていない(オプトインの走査だけが判定する)
+- [ ] `GroupBits` を書かないコンポーネントは 0 として扱われ、既存のコンポーネントを書き換えなくてよい
+- [ ] 型のビットで走査ごと飛ばす場合も、エンティティのビットで 1 行ずつ飛ばす場合も、止まる条件が同じ式になっている(§2.2)
 - [ ] 判定が `iterationMutex_` のリードロックの内側で、スロット表の読み取りだけで済んでいる
 - [ ] 停止マスクがフレームの先頭で確定し、System が動いている間に変わらない
 - [ ] `RequestFreeze*` が System(ワーカースレッド)から安全に呼べる(`commandMutex_`)
