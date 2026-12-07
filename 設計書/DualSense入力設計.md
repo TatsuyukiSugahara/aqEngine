@@ -75,10 +75,7 @@ virtual void SetTriggerResistance(uint32_t index, PadAxis trigger,
 
 ## 5. ゲーム側デモ(AquaDash。効果を体感できる最小配線)
 
-- **速度連動のトリガー抵抗**: `SpeedCharacterSystem` が毎フレーム
-  `R2 抵抗 = 速度/最高速に応じて強く`(0 速で解除)を設定。加速するほど R2 が重くなる。
-- **コイン取得で短い振動**(0.1 秒程度。`CoinSystem` の取得処理から)。
-- どちらもパッド未接続なら no-op。キーボード操作には影響しない。
+AquaDash での使用例(速度連動のトリガー抵抗・コイン取得の振動)は[AquaDash 側へ移動済み](https://github.com/TatsuyukiSugahara/AquaDash/blob/main/Game/Design/AquaDash/06_エンジン設計書から移した記述.md)(DualSense §5)。
 
 ## 6. 責務表
 
@@ -89,13 +86,12 @@ virtual void SetTriggerResistance(uint32_t index, PadAxis trigger,
 | `HID/IPadBackend.h` | `SetTriggerResistance` 既定実装の追加 |
 | `HID/PadBackend.h` | Win32 の `DefaultPadBackend` を `Win32PadBackend` へ |
 | `HID/Input.h/.cpp` | `Pad::SetTriggerResistance` パススルー |
-| Game(`SpeedCharacterComponentSystem.cpp` / `CoinComponentSystem.cpp`) | デモ配線(§5) |
+| Game | デモ配線([AquaDash 側](https://github.com/TatsuyukiSugahara/AquaDash/blob/main/Game/Design/AquaDash/06_エンジン設計書から移した記述.md))|
 
 ## 7. チェックポイント
 
 - [ ] USB 接続の DualSense でスティック走行・×ジャンプ・L2/R2 のアナログ値が入る(要実機=ユーザー確認)
 - [ ] XInput パッドを挿した場合の従来動作が変わらない(無い場合は「キーボードのみで従来どおり」で代替確認)
-- [ ] コイン取得で振動する
-- [ ] 速度が上がると R2 が重くなり、停止で解除される
+- [ ] (AquaDash のデモ配線のチェックは[AquaDash 側](https://github.com/TatsuyukiSugahara/AquaDash/blob/main/Game/Design/AquaDash/06_エンジン設計書から移した記述.md)へ移動)
 - [ ] パッド未接続・抜き差しでクラッシュせず、再接続で復帰する
 - [ ] (ベストエフォート)Bluetooth 接続でも入力が入る
