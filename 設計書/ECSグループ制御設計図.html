@@ -39,16 +39,16 @@
   <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
   <!-- left: where bits live -->
   <rect x="10" y="20" width="290" height="150" rx="10" fill="none" stroke="var(--a)" stroke-width="2"/>
-  <text x="24" y="46" font-size="15" font-weight="700">① エンティティに付ける</text>
-  <text x="24" y="68" font-size="12">生成のとき / SetGroupBits で付ける(複数ビット可)</text>
+  <text x="24" y="46" font-size="15" font-weight="700">① エンティティに付く(自動)</text>
+  <text x="24" y="68" font-size="12">持つコンポーネントの EntityGroupBits が自動で付く</text>
   <rect x="24" y="84" width="120" height="30" rx="5" fill="var(--a)" opacity=".18" stroke="var(--a)"/><text x="34" y="104" font-size="13">プレイヤー  PLAYER</text>
   <rect x="154" y="84" width="130" height="30" rx="5" fill="var(--a)" opacity=".18" stroke="var(--a)"/><text x="164" y="104" font-size="13">敵  ENEMY</text>
   <text x="24" y="140" font-size="12">例: 「敵だけ止める」「プレイヤーだけ止める」</text>
-  <text x="24" y="158" font-size="12">実行時に変えられる(ビットはスロットに持つ)</text>
+  <text x="24" y="158" font-size="12">Add/Remove に追従。足したいときだけ SetGroupBits</text>
 
   <rect x="10" y="195" width="290" height="150" rx="10" fill="none" stroke="var(--b)" stroke-width="2"/>
   <text x="24" y="221" font-size="15" font-weight="700">② コンポーネントの型に付ける</text>
-  <text x="24" y="243" font-size="12">コンポーネントを作るとき GroupBits を宣言</text>
+  <text x="24" y="243" font-size="12">コンポーネントを作るとき GroupBits を宣言(任意)</text>
   <rect x="24" y="259" width="120" height="30" rx="5" fill="var(--b)" opacity=".18" stroke="var(--b)"/><text x="34" y="279" font-size="13">EnemyAI  → AI</text>
   <rect x="154" y="259" width="130" height="30" rx="5" fill="var(--b)" opacity=".18" stroke="var(--b)"/><text x="164" y="279" font-size="13">Emitter → FX</text>
   <text x="24" y="315" font-size="12">例: 「AI だけ止める(アニメは動く)」</text>
@@ -84,7 +84,7 @@
 
 <h2>2. 止まるかどうかの判定</h2>
 <p>止める System が <code>ForeachActive&lt;Transform, EnemyAI&gt;</code> を呼んだとき、1 行(1 エンティティ)ごとに次の式で判定します。</p>
-<pre><code>止まる  =  ((エンティティのビット | 走査した型の GroupBits の OR) &amp; 有効な停止マスク) != 0
+<pre><code>止まる  =  ((個別のビット | 持つ型の EntityGroupBits の OR | 走査した型の GroupBits の OR) &amp; 有効な停止マスク) != 0
         ||  そのエンティティの freezeRemaining &gt; 0     ← 1 体だけ止める時限</code></pre>
 <figure>
 <svg viewBox="0 0 900 250" role="img" aria-label="停止マスクが AI のとき、EnemyAI を走査する System は走査ごと止まり、描画の System は動く。停止マスクが ENEMY のとき、敵エンティティの行だけ飛ばされる">
@@ -116,15 +116,22 @@ namespace app::group {
     constexpr aq::ecs::GroupMask PLAYER = 1u &lt;&lt; 0, ENEMY = 1u &lt;&lt; 1, AI = 1u &lt;&lt; 2, FX = 1u &lt;&lt; 3;
 }
 
+class EnemyComponent : public aq::ecs::IComponent       // 「敵」を表すコンポーネント
+{
+    ecsComponent(app::EnemyComponent);
+public:
+    static constexpr aq::ecs::GroupMask EntityGroupBits = app::group::ENEMY;  // 持つエンティティに自動で付く
+};
+
 class EnemyAIComponent : public aq::ecs::IComponent
 {
     ecsComponent(app::EnemyAIComponent);
 public:
-    static constexpr aq::ecs::GroupMask GroupBits = app::group::AI;   // ← 作るときに宣言(書かなければ 0)
+    static constexpr aq::ecs::GroupMask GroupBits = app::group::AI;           // AI を走査する System にだけ効く
 };
 
-// 生成のときにエンティティへ付ける
-context.CreateEntity&lt;EnemyAIComponent, ...&gt;(app::group::ENEMY);
+// 生成: 引数は要らない(EnemyComponent を持つので ENEMY が自動で付く)
+context.CreateEntity&lt;EnemyComponent, EnemyAIComponent, ...&gt;();
 
 // 使う側
 em.PauseGroups(app::group::ENEMY | app::group::AI);   // 敵と AI を止める
@@ -183,7 +190,7 @@ em.SetHiddenMask(app::group::FX);                      // 演出を描かない<
 <table>
 <tr><th>対象</th><th>変更</th><th>理由</th></tr>
 <tr><td><code>Foreach</code>(既存)</td><td>変えない</td><td>既存の System の挙動を変えないため。オプトインの <code>ForeachActive</code> / <code>ForeachVisible</code> だけが判定する</td></tr>
-<tr><td>Chunk・Archetype</td><td>変えない</td><td>ビットはスロット表(<code>EntitySlot</code>)に持つ。タグを変えても構造変更にならない</td></tr>
+<tr><td>Chunk</td><td><code>entityGroupBits</code> を 1 つ足す</td><td>持つ型の <code>EntityGroupBits</code> の OR を Chunk 作成時に 1 回だけ求める。Add/Remove は Chunk を移るだけで自動で追従する。個別のビットはスロット表(<code>EntitySlot</code>)</td></tr>
 <tr><td>AnimationSystem・パーティクル更新</td><td><code>ForeachActive</code> に</td><td>ヒットストップでアニメが止まる見た目の核</td></tr>
 <tr><td>描画の収集(BodyComponentSystem)</td><td><code>ForeachVisible</code> に</td><td>隠すマスクを効かせる</td></tr>
 <tr><td>Transform 階層・Spawn</td><td>変えない</td><td>止める必要が無い</td></tr>
@@ -199,6 +206,7 @@ em.SetHiddenMask(app::group::FX);                      // 演出を描かない<
 <tr><td>E-04</td><td>隠すの意味</td><td>全パスで描かない(影も出ない)</td></tr>
 <tr><td>E-05</td><td>コンポーネントのビットの意味</td><td>「そのコンポーネントを走査する System が止まる」(エンティティ全体は止めない)</td></tr>
 <tr><td>E-06</td><td>コンポーネントのビットをデータでも持つか</td><td>持たない(コードの宣言だけ)</td></tr>
+<tr><td>E-07</td><td>エンティティのビットの付け方</td><td>コンポーネントの <code>EntityGroupBits</code> で自動(Add/Remove に追従)。<code>SetGroupBits</code> は足したいときだけ</td></tr>
 </table>
 <div class="note">承認または修正指示をもらえれば、E1(コア)→ E2(エンジンの System)の順に実装します。</div>
 </main>

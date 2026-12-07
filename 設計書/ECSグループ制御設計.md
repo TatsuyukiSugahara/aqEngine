@@ -8,9 +8,11 @@
 
 止める対象は 2 通りで指定でき、同じマスクで一緒に使える。
 
-- **エンティティに付けたビット**: 「このエンティティ(プレイヤー・敵など)を止める」。生成のときに付ける。
-- **コンポーネントの型に付けたビット**: 「このコンポーネントを処理する System を止める」(例: AI コンポーネントだけ止めても、
-  描画やアニメは動く)。**コンポーネントを定義するときに宣言する**(§2.1)。
+- **エンティティのビット**: 「このエンティティ(プレイヤー・敵など)を止める」。**付けるコードを書かなくてよい**。
+  コンポーネントの定義に `EntityGroupBits` を宣言しておくと、そのコンポーネントを持つエンティティに**自動で付く**(§2.1)。
+  個別に足したいときだけ `SetGroupBits`。
+- **コンポーネントの型のビット**: 「このコンポーネントを処理する System を止める」(例: AI コンポーネントだけ止めても、
+  描画やアニメは動く)。コンポーネントの定義に `GroupBits` を宣言する(§2.1)。
 
 図解(ブラウザで開く): [ECSグループ制御設計図.html](ECSグループ制御設計図.html)
 
@@ -28,11 +30,11 @@
 ## 1. 方式の選択
 
 エンティティが持つグループビットを、**`EntitySlot`(ID → 位置の表。`EntityManager::slots_`)に置く**。
-`Foreach` は行ごとに `MakeEntity(id)` を通る(`EntityView::ForEach`)ので、その中で判定でき、Chunk・Archetype は変えない。
+`Foreach` は行ごとに `MakeEntity(id)` を通る(`EntityView::ForEach`)ので、その中で判定できる。個別のビットと時限はスロット表に持ち、コンポーネントから自動で付くビットは Chunk に 1 つ持つ(Chunk を分けない。§2.1)。
 
 | 案 | 内容 | 採否 |
 |---|---|---|
-| A. `EntitySlot` に置く(採用) | 既存のスロット表に `uint32_t groupBits` と `float freezeRemaining` を足す。Chunk・Archetype は変更なし。ビットの変更は即時(構造変更でない) | 採用 |
+| A. `EntitySlot` に置く(採用) | 既存のスロット表に `GroupMask groupBits`(個別に足すビット)と `float freezeRemaining` を足す。自動のビットは Chunk に `entityGroupBits` を 1 つ足すだけ(Chunk は分けない。Archetype は変更なし)。個別のビットの変更は即時(構造変更でない) | 採用 |
 | B. Chunk 単位の共有タグ | タグ別に Chunk を分け、止める Chunk ごと飛ばす。速いが、タグを変えるたびにエンティティを別の Chunk へ移す構造変更になり、実装が重い | 不採用(エンティティ数が少ない用途に見合わない) |
 | C. タグ用のコンポーネント | `GroupComponent` を足す。`Foreach` が行ごとに別コンポーネントを引く必要があり、Archetype も増える | 不採用 |
 | D. System 単位で止める | `SystemBase` ごとに止める。対象のエンティティを選べない(敵だけ止める、ができない) | 単独では不採用。ただし §5 で System の無条件停止は妨げない |
@@ -41,26 +43,42 @@
 
 ### 2.1 コンポーネントのグループビットの宣言(Component を作るときに設定)
 
-コンポーネントのクラスに `static constexpr GroupMask GroupBits` を書く。書かなければ 0(どのマスクにも当たらない)。
+コンポーネントのクラスに、次の 2 つを(必要なものだけ)書く。書かなければ 0(どのマスクにも当たらない)。
 値はアプリが決める定数(エンジンは意味を持たない)。
+
+| 宣言 | 効き方 |
+|---|---|
+| `static constexpr GroupMask EntityGroupBits` | このコンポーネントを**持つエンティティ**に自動で付くビット。生成・`AddComponent`・`RemoveComponent` に追従する(付けるコードは書かない) |
+| `static constexpr GroupMask GroupBits` | このコンポーネントを**走査する System** にだけ効くビット(エンティティ全体は止めない) |
 
 ```cpp
 // アプリ側の定数(例)
 namespace app::group { constexpr aq::ecs::GroupMask PLAYER = 1u << 0, ENEMY = 1u << 1, AI = 1u << 2, FX = 1u << 3; }
 
+class EnemyComponent : public aq::ecs::IComponent        // 「敵」を表すコンポーネント
+{
+    ecsComponent(app::EnemyComponent);
+public:
+    static constexpr aq::ecs::GroupMask EntityGroupBits = app::group::ENEMY;   // 持つエンティティに自動で付く
+};
+
 class EnemyAIComponent : public aq::ecs::IComponent
 {
     ecsComponent(app::EnemyAIComponent);
 public:
-    static constexpr aq::ecs::GroupMask GroupBits = app::group::AI;   // ← 作るときに宣言する
-    ...
+    static constexpr aq::ecs::GroupMask GroupBits = app::group::AI;            // AI を走査する System にだけ効く
 };
+
+// 生成: 引数は要らない。EnemyComponent を持つので ENEMY が自動で付く
+context.CreateEntity<EnemyComponent, EnemyAIComponent, ...>();
 ```
 
-- 読み出しは `ComponentGroupBits<T>::value`(`GroupBits` が無ければ 0)。コンパイル時に決まり、実行時の費用は無い。
 - 1 つのコンポーネントに複数のビットを OR で付けられる。
-- 生成のときにエンティティへ付ける版も用意する: `CreateEntity<Args...>(GroupMask entityBits = 0)` /
-  `RequestCreateEntity<Args...>(onCreated, entityBits)`(§2.2 の `SetGroupBits` を生成の中で呼ぶ糖衣)。
+- **仕組み**: 2 つの値はコンポーネントの登録時に型情報(`TypeInfo` / `ComponentRegistry`)へ写す(`ecsComponent` が登録するので、
+  Prefab・実行時の型リストからの生成でも同じ値が使える)。Chunk(= Archetype)ごとに `entityGroupBits`(持つ型の `EntityGroupBits` の OR)を
+  **Chunk を作るときに 1 回だけ**求めて持つ。`AddComponent` / `RemoveComponent` はエンティティが別の Chunk へ移るだけなので、
+  自動で追従する。エンティティごとの記憶は要らない。
+- `CreateEntity<Args...>(entityBits)` のような生成時の引数は付けない。個別に足したいときだけ §2.2 の `SetGroupBits`(自動のビットに OR される)。
 
 ### 2.2 EntityManager の API
 
@@ -68,7 +86,7 @@ public:
 
 | API | 動作 | 呼べる場所 |
 |---|---|---|
-| `void SetGroupBits(const EntityHandle&, GroupMask bits)` / `GroupMask GetGroupBits(const EntityHandle&) const` | エンティティのグループビット(既定 0)。複数のビットを同時に持てる | メインスレッド(Update の外)と `RequestCreateEntity` の `onCreated` の中 |
+| `void SetGroupBits(const EntityHandle&, GroupMask bits)` / `GroupMask GetGroupBits(const EntityHandle&) const` | **個別に足す**グループビット(`EntitySlot`。既定 0)。自動のビット(`EntityGroupBits`)に OR される。`GetGroupBits` は OR した結果を返す | メインスレッド(Update の外)と `RequestCreateEntity` の `onCreated` の中 |
 | `void SetPausedMask(uint32_t)` / `PauseGroups(uint32_t)` / `ResumeGroups(uint32_t)` / `uint32_t GetPausedMask() const` | 常時の停止マスク。`PauseGroups` は OR、`ResumeGroups` は AND NOT | メインスレッド(Update の外) |
 | `void SetHiddenMask(uint32_t)` / `GetHiddenMask() const` | 常時の描画停止マスク | メインスレッド(Update の外) |
 | `void RequestFreezeGroups(uint32_t mask, float seconds)` | 指定のビットを持つエンティティを `seconds` 秒止める(ヒットストップ) | どのスレッドからでもよい(遅延コマンド。反映は次のフレームから) |
@@ -76,10 +94,10 @@ public:
 | `bool IsFrozen(EntityID) const` | 判定(§3) | 走査の中 |
 
 - `GroupMask` は `using GroupMask = uint32_t;`(E-01)。
-- **止まる条件**(走査 `ForeachActive<Cs...>` の 1 行ごと): `((entityBits | OR(Cs の GroupBits)) & 有効な停止マスク) != 0`、
+- **止まる条件**(走査 `ForeachActive<Cs...>` の 1 行ごと): `((個別のビット | Chunk の entityGroupBits | OR(Cs の GroupBits)) & 有効な停止マスク) != 0`、
   または `freezeRemaining > 0`。ビットが 0 のものは、停止マスクがどうであっても止まらない。
-  `OR(Cs の GroupBits)` は走査に渡した型だけで決まるコンパイル時の定数なので、**その System が走査する型が止められていれば、
-  1 行も見ずに走査ごと飛ばせる**(エンティティごとの判定は、エンティティにビットが付いているときだけ)。
+  `OR(Cs の GroupBits)` は走査に渡した型だけで決まる定数なので、**その System が走査する型が止められていれば、
+  1 行も見ずに走査ごと飛ばせる**。`Chunk の entityGroupBits` が当たる Chunk も、まるごと飛ばせる(行ごとの判定は個別のビットだけ)。
 - 時限版を重ねたとき(連続ヒット)は、残り時間を**足さず、長い方にする**(`max`)。同じマスクの二重登録も 1 つにまとめる。
 - `RequestFreeze*` の `seconds` は 0 以下なら何もしない。止める対象が破棄されたら、時限も破棄する。
 
@@ -144,12 +162,15 @@ System 全体を止める場合は、既存の `GetRunModes()` が使える(今�
 | E-03 | エンジンの System のうち自動で止まるもの | Animation とパーティクルの更新だけ。物理・サウンドは範囲外 |
 | E-04 | 隠す(描画停止)の意味 | 全パスで描かない(影も出ない) |
 | E-05 | コンポーネントのビットの意味 | 「そのコンポーネントを**走査する System**が止まる」(エンティティ全体は止まらない。同じエンティティを走査する別の System は動く) |
-| E-06 | コンポーネントのビットをデータ(Prefab / リフレクション)でも持つか | 持たない(コード側の宣言だけ。実行時に変えられない)。実行時に変えたいものはエンティティのビットで表す |
+| E-06 | コンポーネントのビットをデータ(Prefab / リフレクション)でも持つか | 持たない(コード側の宣言だけ。実行時に変えられない)。実行時に変えたいものは `SetGroupBits` で表す |
+| E-07 | エンティティのビットの付け方 | コンポーネントの `EntityGroupBits` で**自動**(生成・Add/Remove に追従)。個別の `SetGroupBits` は足したいときだけ |
 
 ## 9. チェックポイント
 
 - [ ] 既存の `Foreach` の挙動が変わっていない(オプトインの走査だけが判定する)
-- [ ] `GroupBits` を書かないコンポーネントは 0 として扱われ、既存のコンポーネントを書き換えなくてよい
+- [ ] `GroupBits` / `EntityGroupBits` を書かないコンポーネントは 0 として扱われ、既存のコンポーネントを書き換えなくてよい
+- [ ] 2 つの値が型情報へ写り、Prefab・実行時の型リストからの生成でも同じ値で Chunk の `entityGroupBits` が決まる
+- [ ] `AddComponent` / `RemoveComponent` のあと、移った Chunk の `entityGroupBits` でそのまま判定される(エンティティごとの再設定が要らない)
 - [ ] 型のビットで走査ごと飛ばす場合も、エンティティのビットで 1 行ずつ飛ばす場合も、止まる条件が同じ式になっている(§2.2)
 - [ ] 判定が `iterationMutex_` のリードロックの内側で、スロット表の読み取りだけで済んでいる
 - [ ] 停止マスクがフレームの先頭で確定し、System が動いている間に変わらない
