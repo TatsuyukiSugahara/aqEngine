@@ -13,6 +13,8 @@
   個別に足したいときだけ `SetGroupBits`。
 - **コンポーネントの型のビット**: 「このコンポーネントを処理する System を止める」(例: AI コンポーネントだけ止めても、
   描画やアニメは動く)。コンポーネントの定義に `GroupBits` を宣言する(§2.1)。
+- **System のビット**: 「この System を丸ごと止める」。`SystemBase::GetGroupBits()` を override して返す(§5.1)。
+  走査の中身を問わず、停止マスクに当たれば `Update` を呼ばない(System 単位で止めたいときの一番簡単な手段)。
 
 図解(ブラウザで開く): [ECSグループ制御設計図.html](ECSグループ制御設計図.html)
 
@@ -26,6 +28,7 @@
 | Component を作るときに設定できる / このコンポーネントに対して止める | コンポーネントの定義に `GroupBits` を宣言する(§2.1)。そのビットを止めると、そのコンポーネントを走査する System が止まる(§4) |
 | 描画も同じように | `SetHiddenMask`(描画する側の走査で判定。§4) |
 | ヒットストップ | 「指定した秒数だけ止める」時限版を同じ仕組みに載せる。グループ単位と、1 体単位の両方(§3) |
+| System の更新も止めたい | `SystemBase::GetGroupBits()` を持たせ、`SystemManager::Update` が停止マスクに当たる System を呼ばない(§5.1) |
 
 ## 1. 方式の選択
 
@@ -37,7 +40,7 @@
 | A. `EntitySlot` に置く(採用) | 既存のスロット表に `GroupMask groupBits`(個別に足すビット)と `float freezeRemaining` を足す。自動のビットは Chunk に `entityGroupBits` を 1 つ足すだけ(Chunk は分けない。Archetype は変更なし)。個別のビットの変更は即時(構造変更でない) | 採用 |
 | B. Chunk 単位の共有タグ | タグ別に Chunk を分け、止める Chunk ごと飛ばす。速いが、タグを変えるたびにエンティティを別の Chunk へ移す構造変更になり、実装が重い | 不採用(エンティティ数が少ない用途に見合わない) |
 | C. タグ用のコンポーネント | `GroupComponent` を足す。`Foreach` が行ごとに別コンポーネントを引く必要があり、Archetype も増える | 不採用 |
-| D. System 単位で止める | `SystemBase` ごとに止める。対象のエンティティを選べない(敵だけ止める、ができない) | 単独では不採用。ただし §5 で System の無条件停止は妨げない |
+| D. System 単位で止める | `SystemBase` ごとに止める。対象のエンティティを選べない(敵だけ止める、ができない) | 単独では不採用。A と**併用**する(§5.1。System の丸ごと停止も同じマスクで指示できる) |
 
 ## 2. API
 
@@ -173,13 +176,27 @@ namespace app::group
 | 描画の収集(`BodyComponentSystem.cpp`) | `ForeachVisible` |
 | ゲームの System | アプリが選ぶ(`ForeachActive` か `Foreach`) |
 
-System 全体を止める場合は、既存の `GetRunModes()` が使える(今回は触らない)。
+### 5.1 System 自体の停止(`SystemBase::GetGroupBits`)
+
+`SystemBase` に `virtual GroupMask GetGroupBits() const { return 0; }` を足す。`SystemManager::Update` は、各 System を submit する前に
+`(system->GetGroupBits() & 有効な停止マスク) != 0` なら**その System を呼ばない**(`GetRunModes()` の判定と同じ場所。wave の順序は変えない)。
+
+- 有効な停止マスクは §3 で確定した値(常時のマスク + 時限のグループ)。`SystemManager::Update(RunMode, GroupMask pausedMask)` で渡す
+  (`EntityContext::Update` が確定値を渡す。引数の既定は 0 = 今までと同じ)。**時限(ヒットストップ)も System に効く**。
+- 描画停止(`SetHiddenMask`)は System には効かない(System の停止と描画の停止は別。描画の収集は `ForeachVisible` が判定する)。
+- 既定は 0 なので、override しない System は止まらない(既存の System は書き換え不要)。
+- 使い分け: **System 全体が不要な間は `GetGroupBits`**(例: AI System ごと止める。走査すらしない)、**一部のエンティティだけ止めるなら
+  エンティティのビットと `ForeachActive`**。同じビット(例: `AI`)を System とコンポーネントの両方に使うと、一つの `PauseGroups(AI)` で揃って止まる。
+- 注意: 止めた System が書くはずだった結果(位置・状態)は更新されない。それを読む後続の System は前フレームの値を読む(依存順は保たれる)。
+- 時限で System を止めると、止まっている間は `Update` が呼ばれないので、System 内部で持つタイマーなどは進まない(実時間で進めたいものは止める対象にしない)。
+
+System 全体を「モード」で止める既存の `GetRunModes()` は変えない(エディタの Play / Edit の切り替え用。グループとは別の軸)。
 
 ## 6. フェーズ
 
 | フェーズ | 内容 | 評価 |
 |---|---|---|
-| E1 コア | `EntitySlot` の 2 フィールド、`SetGroupBits`・マスク・`IsFrozen`、`ForeachActive` / `ForeachVisible`、時限と遅延コマンド、`EntityContext` の窓口 | 自動: `Tools/` に小さなテスト(止まる・時限が切れる・長い方を取る・ビット 0 は止まらない・破棄で時限が消える・スロット再利用で前のビットが残らない) |
+| E1 コア | `EntitySlot` の 2 フィールド、`SetGroupBits`・マスク・`IsFrozen`、`ForeachActive` / `ForeachVisible`、時限と遅延コマンド、`SystemBase::GetGroupBits` と `SystemManager::Update` の停止判定、`EntityContext` の窓口 | 自動: `Tools/` に小さなテスト(止まる・時限が切れる・長い方を取る・ビット 0 は止まらない・破棄で時限が消える・スロット再利用で前のビットが残らない・ビットを当てた System の `Update` が呼ばれず、外すと再び呼ばれる・時限でも System が止まる) |
 | E2 エンジンの System | Animation・Particle の更新を `ForeachActive`、描画の収集を `ForeachVisible` | 自動: 既存のサンプルの起動(`Sample`)で描画が今までどおり / 手動: 止めた箱のアニメと隠した箱の確認 |
 | G ゲーム側(MagicDungeon リポジトリで別に設計) | `GameLogic` のグループ割り当て、魔法メニューを `PauseGroups` に置き換え(`gameplayPaused` の整理)、命中でヒットストップ | ゲーム側の設計書で扱う |
 
@@ -201,6 +218,7 @@ System 全体を止める場合は、既存の `GetRunModes()` が使える(今�
 | E-05 | コンポーネントのビットの意味 | 「そのコンポーネントを**走査する System**が止まる」(エンティティ全体は止まらない。同じエンティティを走査する別の System は動く) |
 | E-06 | コンポーネントのビットをデータ(Prefab / リフレクション)でも持つか | 持たない(コード側の宣言だけ。実行時に変えられない)。実行時に変えたいものは `SetGroupBits` で表す |
 | E-08 | ビットの一元管理 | アプリ側の `Types.h` に集める。エンジンは `GroupMask.h`(`GroupBit`・重複確認)と、デバッグ用の `GroupRegistry::SetName` を持つ |
+| E-09 | System 自体の停止(§5.1) | 入れる。`SystemBase::GetGroupBits()`(既定 0)が停止マスクに当たれば `Update` を呼ばない。時限(ヒットストップ)も効く。描画停止マスクは System に効かない |
 | E-07 | エンティティのビットの付け方 | コンポーネントの `EntityGroupBits` で**自動**(生成・Add/Remove に追従)。個別の `SetGroupBits` は足したいときだけ |
 
 ## 9. チェックポイント
@@ -218,3 +236,6 @@ System 全体を止める場合は、既存の `GetRunModes()` が使える(今�
 - [ ] 破棄・スロット再利用で `groupBits` / `freezeRemaining` / 時限が残らない
 - [ ] 時限が実時間で減る(止まったまま戻らない事故が無い)
 - [ ] 描画の収集の `Foreach` がすべて `ForeachVisible` になっている(取りこぼしが無い)
+- [ ] `GetGroupBits` を override しない System は、どんな停止マスクでも今までどおり動く
+- [ ] ビットを当てた System は `Update` が呼ばれず、`ResumeGroups` で次のフレームから戻る。wave の順序と他の System は変わらない
+- [ ] `SystemManager::Update` に渡す停止マスクが §3 の確定値と同じ(System 判定とエンティティ判定で食い違わない)
