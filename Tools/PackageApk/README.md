@@ -7,7 +7,7 @@ Android 移植の P1(実機でクリア画面)/ P2(実シーン)用。設計は
 | もの | 場所 |
 |---|---|
 | スクリプト | `Tools/PackageApk/package_apk.ps1` |
-| マニフェスト | `Android/AndroidManifest.xml` |
+| マニフェスト | ゲーム側リポジトリの `Android/AndroidManifest.xml` |
 | 出力(Debug) | `build/android-arm64/AquaDash-debug.apk` |
 
 ---

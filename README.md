@@ -19,6 +19,8 @@
 このリポジトリは**エンジンだけ**を持ちます。ゲームはゲームごとの別リポジトリで、このリポジトリをサブモジュール `Engine/` として取り込んで作ります
 （構成は [リポジトリ分離設計](設計書/リポジトリ分離設計.md)）。動作確認用の最小サンプルは [Sample/](Sample/README.md) にあります。
 
+このエンジンで作ったゲーム（公開リポジトリ）: [AquaDash](https://github.com/TatsuyukiSugahara/AquaDash)（海上を走るレース） / [MagicDungeon](https://github.com/TatsuyukiSugahara/MagicDungeon)（ダンジョンを進むゲーム）。
+
 ### リポジトリの構成
 
 | フォルダ | 内容 |
