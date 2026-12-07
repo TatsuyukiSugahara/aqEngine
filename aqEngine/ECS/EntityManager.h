@@ -43,6 +43,18 @@ namespace aq
 			// ForEach 中の構造変更（chunkList_ 再確保）を実際にブロックする。
 			mutable std::shared_mutex iterationMutex_;
 
+			// --- グループ制御(設計書/ECSグループ制御設計.md) ---
+			struct GroupFreeze
+			{
+				GroupMask mask      = 0;
+				float     remaining = 0.0f;
+			};
+			GroupMask                persistentPausedMask_ = 0;  // 常時の停止マスク
+			GroupMask                hiddenMask_           = 0;  // 常時の描画停止マスク
+			GroupMask                effectivePausedMask_  = 0;  // フレーム先頭で確定した停止マスク(System は読むだけ)
+			std::vector<GroupFreeze> groupFreezes_;              // グループの時限(同じマスクは 1 つにまとめる)
+			std::vector<EntityID>    frozenIds_;                 // freezeRemaining > 0 のスロット(減らす対象の一覧)
+
 			bool flushingCommands_  = false; // FlushCommands() の再入防止
 			bool isInUserCallback_  = false; // onCreated / onAdded callback 中の即時構造変更を禁止
 
@@ -201,6 +213,66 @@ namespace aq
 			 * 溜まったコマンドを一括実行（SystemManager::Update 後に呼ぶ）
 			 */
 			void FlushCommands();
+
+
+			/**
+			 * グループ制御(設計書/ECSグループ制御設計.md)。ビットの意味はアプリが決める。
+			 */
+		public:
+			/**
+			 * 個別に足すグループビットを設定する(自動のビット = コンポーネントの EntityGroupBits に OR される)。
+			 * メインスレッド(Update の外)と RequestCreateEntity の onCreated の中から呼ぶ。
+			 */
+			void SetGroupBits(const EntityHandle& handle, GroupMask bits)
+			{
+				if (!IsValid(handle)) return;
+				slots_[handle.id].groupBits = bits;
+			}
+
+			/** 自動のビット(Chunk)と個別のビットを OR した結果。無効なハンドルは 0 */
+			GroupMask GetGroupBits(const EntityHandle& handle) const
+			{
+				if (!IsValid(handle)) return 0;
+				const EntitySlot& slot = slots_[handle.id];
+				return slot.groupBits | chunkList_[slot.location.chunkIndex].GetEntityGroupBits();
+			}
+
+			/** 常時の停止マスク(メインスレッド・Update の外から。反映は次の Update の先頭) */
+			void SetPausedMask(GroupMask mask)    { persistentPausedMask_ = mask; }
+			void PauseGroups(GroupMask mask)      { persistentPausedMask_ |= mask; }
+			void ResumeGroups(GroupMask mask)     { persistentPausedMask_ &= ~mask; }
+			GroupMask GetPausedMask() const       { return persistentPausedMask_; }
+
+			/** 常時の描画停止マスク(メインスレッド・Update の外から) */
+			void SetHiddenMask(GroupMask mask)    { hiddenMask_ = mask; }
+			GroupMask GetHiddenMask() const       { return hiddenMask_; }
+
+			/**
+			 * このフレームで確定した停止マスク(常時のマスク + 時限のグループ)。System の停止判定に使う。
+			 */
+			GroupMask GetEffectivePausedMask() const { return effectivePausedMask_; }
+
+			/**
+			 * mask に当たるエンティティを seconds 秒止める(ヒットストップ)。どのスレッドからでも呼べる。反映は次のフレームから。
+			 * 重ねたときは残り時間を足さず長い方にする。seconds が 0 以下なら何もしない。
+			 */
+			void RequestFreezeGroups(GroupMask mask, float seconds);
+
+			/** 1 体だけを seconds 秒止める。どのスレッドからでも呼べる。反映は次のフレームから */
+			void RequestFreezeEntity(const EntityHandle& handle, float seconds);
+
+			/** 時限で止まっているか(個別の時限のみ。グループの時限は停止マスクへ入る) */
+			bool IsFrozen(EntityID id) const
+			{
+				return id < static_cast<EntityID>(slots_.size()) && slots_[id].freezeRemaining > 0.0f;
+			}
+
+			/**
+			 * フレームの先頭で呼ぶ(EntityContext::Update)。時限を dt 秒ぶん減らして切れたものを外し、
+			 * このフレームの停止マスクを確定する。
+			 * dt は実時間(止まっている間も減る)。System が動いている間は呼ばない。
+			 */
+			void BeginFrame(float dt);
 
 
 #if defined(AQ_ECS_CHUNK_STATS)
@@ -387,6 +459,14 @@ namespace aq
 			// 即時破棄（FlushCommands 内部でのみ使用）
 			void DestroyEntityNow(const EntityHandle& handle);
 
+			// 走査の判定(EntityView から。スロット表の読み取りだけなので iterationMutex_ のリードロックの内側で呼べる)
+			bool IsRowStopped(EntityID id, GroupMask mask, bool useFreeze) const
+			{
+				const EntitySlot& slot = slots_[id];
+				if ((slot.groupBits & mask) != 0) return true;
+				return useFreeze && slot.freezeRemaining > 0.0f;
+			}
+
 			EntityLocation* ResolveLocation(const EntityHandle& handle)
 			{
 				if (!IsValid(handle)) return nullptr;
@@ -542,6 +622,21 @@ namespace aq
 			manager_->RequestDestroyEntity(handle_);
 		}
 
+		inline uint32_t Entity::GetGroupBits() const
+		{
+			return manager_ ? manager_->GetGroupBits(handle_) : 0;
+		}
+
+		inline void Entity::SetGroupBits(uint32_t bits) const
+		{
+			if (manager_) manager_->SetGroupBits(handle_, bits);
+		}
+
+		inline void Entity::RequestFreeze(float seconds) const
+		{
+			if (manager_) manager_->RequestFreezeEntity(handle_, seconds);
+		}
+
 		template <typename T>
 		T* Entity::GetComponent() const
 		{
@@ -558,6 +653,56 @@ namespace aq
 
 
 		// EntityView::ForEach インライン実装（EntityManager / Entity の完全定義が必要なためここで定義する）
+		template <typename... Components>
+		template <typename Func>
+		void EntityView<Components...>::ForEachActive(Func&& func) const
+		{
+			ForEachFiltered(std::forward<Func>(func), manager_->effectivePausedMask_, true);
+		}
+
+
+		template <typename... Components>
+		template <typename Func>
+		void EntityView<Components...>::ForEachVisible(Func&& func) const
+		{
+			ForEachFiltered(std::forward<Func>(func), manager_->hiddenMask_, false);
+		}
+
+
+		template <typename... Components>
+		template <typename Func>
+		void EntityView<Components...>::ForEachFiltered(Func&& func, const uint32_t mask, const bool useFreeze) const
+		{
+			// 型のビットが当たれば、ロックも取らずに走査ごと飛ばす(mask は呼び出し前に確定済み)
+			if ((TypeGroupBits() & mask) != 0) { return; }
+
+			struct IterationGuard {
+				std::shared_lock<std::shared_mutex> lock;
+				explicit IterationGuard(EntityManager* m) : lock(m->BeginIteration()) {}
+			} guard(manager_);
+
+			const std::vector<uint32_t> chunkIndices = manager_->template GetChunkIndices<Components...>();
+			for (const uint32_t idx : chunkIndices) {
+				Chunk* chunk = manager_->GetChunkByIndex(idx);
+				if (!chunk) { continue; }
+				if ((chunk->GetEntityGroupBits() & mask) != 0) { continue; }
+
+				auto arrays = std::make_tuple(chunk->GetComponentArray<Components>()...);
+
+				for (uint32_t i = 0; i < chunk->GetSize(); ++i) {
+					const EntityID id = chunk->GetEntityID(i);
+					Entity entity = manager_->MakeEntity(id);
+					if (!entity.IsValid()) { continue; }
+					if (manager_->IsRowStopped(id, mask, useFreeze)) { continue; }
+
+					std::apply([&](auto&... arr) {
+						func(entity, &arr[i]...);
+					}, arrays);
+				}
+			}
+		}
+
+
 		template <typename... Components>
 		template <typename Func>
 		void EntityView<Components...>::ForEach(Func&& func) const

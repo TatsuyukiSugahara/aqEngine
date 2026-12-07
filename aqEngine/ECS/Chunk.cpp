@@ -317,6 +317,9 @@ namespace aq
 			Chunk result;
 			result.capacity_ = capacity;
 			result.archetype_ = archetype;
+			for (size_t i = 0; i < archetype.GetArchetypeSize(); ++i) {
+				result.entityGroupBits_ |= archetype.GetTypeInfo(i).GetEntityGroupBits();
+			}
 			result.begin_ = AllocBuffer(result.capacity_ * result.archetype_.GetArchetypeMemorySize(), result.archetype_.GetMaxAlign());
 			return result;
 		}

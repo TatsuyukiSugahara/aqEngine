@@ -79,6 +79,8 @@ namespace aq
 			uint32_t generation = 0;
 			bool alive = false;
 			EntityID nextFree = INVALID_ENTITY_ID;
+			uint32_t groupBits = 0;      // 個別に足したグループビット(自動のビットは Chunk 側。SetGroupBits で設定)
+			float freezeRemaining = 0.0f; // 1 体だけの時限停止の残り秒数(0 以下で停止していない)
 
 			EntitySlot() : location(INVALID_ENTITY_INDEX) {}
 		};
@@ -105,6 +107,15 @@ namespace aq
 			EntityID GetID() const { return handle_.id; }
 
 			void Destroy() const;
+
+			/** グループビット(自動のビットと個別のビットの OR) */
+			uint32_t GetGroupBits() const;
+
+			/** 個別に足すグループビットを設定する(メインスレッドか onCreated の中から) */
+			void SetGroupBits(uint32_t bits) const;
+
+			/** このエンティティだけを seconds 秒止める(ヒットストップ。どのスレッドからでもよい) */
+			void RequestFreeze(float seconds) const;
 
 			template <typename T>
 			T* GetComponent() const;

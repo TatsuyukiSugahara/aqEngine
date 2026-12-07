@@ -36,9 +36,36 @@ namespace aq
 			 */
 			void Update(RunMode mode = RunMode::Play)
 			{
-				systemManager_.Update(mode);
+				// 時限を実時間で減らし、このフレームの停止マスクを確定してから System を動かす(System は読むだけ)
+				entityManager_.BeginFrame(Engine::IsCreated() ? Engine::GetDeltaTime() : 0.0f); // Engine 無しの検査ツールでは時間を進めない
+				systemManager_.Update(mode, entityManager_.GetEffectivePausedMask());
 				entityManager_.FlushCommands();
 			}
+
+			/**
+			 * Update と同じだが、dt を引数で渡す(時間の進みを固定したい検査用)。
+			 */
+			void UpdateWithDeltaTime(float dt, RunMode mode = RunMode::Play)
+			{
+				entityManager_.BeginFrame(dt);
+				systemManager_.Update(mode, entityManager_.GetEffectivePausedMask());
+				entityManager_.FlushCommands();
+			}
+
+
+			// --- グループ制御(EntityManager の同名の窓口。設計書/ECSグループ制御設計.md) ---
+
+			void SetGroupBits(const EntityHandle& handle, GroupMask bits)  { entityManager_.SetGroupBits(handle, bits); }
+			GroupMask GetGroupBits(const EntityHandle& handle) const       { return entityManager_.GetGroupBits(handle); }
+			void SetPausedMask(GroupMask mask)                             { entityManager_.SetPausedMask(mask); }
+			void PauseGroups(GroupMask mask)                               { entityManager_.PauseGroups(mask); }
+			void ResumeGroups(GroupMask mask)                              { entityManager_.ResumeGroups(mask); }
+			GroupMask GetPausedMask() const                                { return entityManager_.GetPausedMask(); }
+			void SetHiddenMask(GroupMask mask)                             { entityManager_.SetHiddenMask(mask); }
+			GroupMask GetHiddenMask() const                                { return entityManager_.GetHiddenMask(); }
+			void RequestFreezeGroups(GroupMask mask, float seconds)        { entityManager_.RequestFreezeGroups(mask, seconds); }
+			void RequestFreezeEntity(const EntityHandle& handle, float seconds) { entityManager_.RequestFreezeEntity(handle, seconds); }
+			bool IsFrozen(EntityID id) const                               { return entityManager_.IsFrozen(id); }
 
 			/**
 			 * 積まれた遅延コマンド (RequestDestroyEntity 等) を即時フラッシュする。

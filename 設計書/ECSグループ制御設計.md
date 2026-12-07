@@ -1,6 +1,6 @@
 # ECS グループ制御設計(一時停止・描画停止・ヒットストップ)
 
-> 対象コミット: bf49c0f / 最終更新: 2026-12-07 / **状態: 設計(ユーザー承認待ち)**
+> 対象コミット: caabd96 / 最終更新: 2026-12-07 / **状態: 承認済み。E1・E2 実装済み(Windows でのビルドと `ECSGroupTest` の実行が未。§10)**
 
 **エンティティ**と**コンポーネントの型**に、アプリが意味を決める**グループビット**(数値)を持たせ、`EntityManager` に対して
 「このビットに当たるものを止める」「描画しない」「指定した秒数だけ止める(ヒットストップ)」を指示できるようにする。
@@ -239,3 +239,24 @@ System 全体を「モード」で止める既存の `GetRunModes()` は変え�
 - [ ] `GetGroupBits` を override しない System は、どんな停止マスクでも今までどおり動く
 - [ ] ビットを当てた System は `Update` が呼ばれず、`ResumeGroups` で次のフレームから戻る。wave の順序と他の System は変わらない
 - [ ] `SystemManager::Update` に渡す停止マスクが §3 の確定値と同じ(System 判定とエンティティ判定で食い違わない)
+
+## 10. 実装の状況(2026-12-07)
+
+| 項目 | 場所 |
+|---|---|
+| ビットの補助(`GroupMask` / `GroupBit` / `GroupMasksAreUnique` / `GroupRegistry`) | `aqEngine/ECS/GroupMask.h`(新規。`Engine.vcxproj` と filters に登録済み) |
+| 宣言の読み取り | `TypeInfo`(`GroupBits` / `EntityGroupBits` を `requires` で読み、無ければ 0。`GetGroupBits()` / `GetEntityGroupBits()`) |
+| Chunk の `entityGroupBits_` | `Chunk::Create` で 1 回求める |
+| スロット(`groupBits` / `freezeRemaining`)・マスク・時限・`BeginFrame` | `Entity.h` の `EntitySlot`、`EntityManager.h/.cpp` |
+| 走査 | `EntityView::ForEachActive` / `ForEachVisible`(共通は `ForEachFiltered`)と、`ECS.h` の同名の自由関数 |
+| System の停止 | `SystemBase::GetGroupBits`、`SystemManager::Update(mode, pausedMask)` |
+| 窓口 | `EntityContext`(`Update` が `BeginFrame` → `Update(mode, 確定した停止マスク)` → `FlushCommands`。`UpdateWithDeltaTime(dt)` は検査用。`Engine` が無いときは時間を進めない)、`Entity::GetGroupBits` / `SetGroupBits` / `RequestFreeze` |
+| エンジンの System | `AnimationSystem` と `ParticleSystem::Update` を `ForeachActive`、`BuildRenderFrame` の収集 8 か所を `ForeachVisible`。`RenderSystem::Update`(メッシュの位置の反映)・Transform・Spawn は `Foreach` のまま |
+| 検査 | `Tools/ECSGroupTest`(CMake。T1〜T10) |
+
+- 確かめたこと: `Chunk.cpp` と `EntityManager.cpp` を Mac(clang)で単独にコンパイルし、エンティティ・型・個別のビット、隠す、1 体とグループの時限(長い方・切れる)、
+  破棄とスロット再利用、Add / Remove への追従を実行して通した。`System.h` の変更は構文チェックだけ。
+- **確かめていないこと(Windows 機の宿題)**: `Engine` ごとのビルド(MSVC)、`ECSGroupTest` の実行(System の停止と `EntityContext` の経路は、ここでだけ試す)、
+  `Sample` の起動で描画が今までどおりであること、止めた箱のアニメと隠した箱の目視。
+- 判定の補足: 時限は `RequestFreeze*` の次の `FlushCommands` でスロット / 配列へ入り、次の `BeginFrame` から効く(命中の 1 フレーム後)。
+  `BeginFrame` の減らし方が `dt` なので、反映したフレームの `dt` ぶんは先に引かれる。

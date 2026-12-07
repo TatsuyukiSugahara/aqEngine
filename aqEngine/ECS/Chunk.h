@@ -42,6 +42,9 @@ namespace aq
 			uint32_t size_ = 0;
 			uint32_t capacity_ = 1;
 
+			// 持つ型の EntityGroupBits の OR(Chunk を作るときに 1 回だけ求める。Archetype が変わると別の Chunk へ移るので追従は要らない)
+			GroupMask entityGroupBits_ = 0;
+
 			// 各行の EntityID を保持（swap-remove 時のスロット更新用）
 			std::vector<EntityID> entityIDs_;
 
@@ -182,6 +185,12 @@ namespace aq
 			 * Chunkに登録されているデータ数を取得
 			 */
 			uint32_t GetSize() const { return size_; }
+
+
+			/**
+			 * この Chunk の全エンティティに自動で付くグループビット
+			 */
+			GroupMask GetEntityGroupBits() const { return entityGroupBits_; }
 
 
 #if defined(AQ_ECS_CHUNK_STATS)

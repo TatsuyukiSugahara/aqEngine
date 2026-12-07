@@ -194,6 +194,7 @@ elseif(NOT AQ_GAME_DIR)
 	if(NOT ANDROID AND NOT IOS)
 		add_subdirectory("${AQ_ENGINE_DIR}/Tools/MixerTest" Tools/MixerTest)
 		add_subdirectory("${AQ_ENGINE_DIR}/Tools/ReflectionTest" Tools/ReflectionTest)
+		add_subdirectory("${AQ_ENGINE_DIR}/Tools/ECSGroupTest" Tools/ECSGroupTest)
 	endif()
 endif()
 

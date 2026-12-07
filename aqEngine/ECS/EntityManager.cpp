@@ -30,6 +30,8 @@ Entity EntityManager::CreateEntityImpl(const Archetype& archetype)
 			slots_[id].location   = loc;
 			slots_[id].alive      = true;
 			slots_[id].nextFree   = INVALID_ENTITY_ID;
+			slots_[id].groupBits       = 0; // スロット再利用で前の持ち主のビットと時限を引き継がない
+			slots_[id].freezeRemaining = 0.0f;
 
 			return MakeEntity(EntityHandle(id, slots_[id].generation));
 		}
@@ -69,6 +71,8 @@ Entity EntityManager::CreateEntityImpl(const Archetype& archetype)
 
 			// スロットを無効化してフリーリストへ返却
 			slot.alive      = false;
+			slot.groupBits       = 0;
+			slot.freezeRemaining = 0.0f; // frozenIds_ に残っても BeginFrame が 0 以下として外す
 			slot.generation++;
 			slot.nextFree   = freeListHead_;
 			freeListHead_   = handle.id;
@@ -102,6 +106,71 @@ Entity EntityManager::CreateEntityImpl(const Archetype& archetype)
 			for (auto& cmd : commands) {
 				cmd.action();
 			}
+		}
+
+
+		void EntityManager::RequestFreezeGroups(const GroupMask mask, const float seconds)
+		{
+			if (mask == 0 || !(seconds > 0.0f)) return;
+			std::lock_guard<std::mutex> lock(commandMutex_);
+			pendingCommands_.push_back({ [this, mask, seconds]() {
+				for (GroupFreeze& f : groupFreezes_) {
+					if (f.mask == mask) {
+						f.remaining = std::max(f.remaining, seconds); // 足さず長い方
+						return;
+					}
+				}
+				groupFreezes_.push_back({ mask, seconds });
+			} });
+		}
+
+
+		void EntityManager::RequestFreezeEntity(const EntityHandle& handle, const float seconds)
+		{
+			if (!(seconds > 0.0f)) return;
+			std::lock_guard<std::mutex> lock(commandMutex_);
+			pendingCommands_.push_back({ [this, handle, seconds]() {
+				if (!IsValid(handle)) return;
+				EntitySlot& slot = slots_[handle.id];
+				if (slot.freezeRemaining <= 0.0f
+					&& std::find(frozenIds_.begin(), frozenIds_.end(), handle.id) == frozenIds_.end()) {
+					frozenIds_.push_back(handle.id); // 破棄 → 再利用で前の ID が残っていても二重に減らさない
+				}
+				slot.freezeRemaining = std::max(slot.freezeRemaining, seconds);
+			} });
+		}
+
+
+		void EntityManager::BeginFrame(const float dt)
+		{
+			// 1 体の時限を減らし、切れたものと破棄されたものを一覧から外す
+			size_t keep = 0;
+			for (const EntityID id : frozenIds_) {
+				EntitySlot& slot = slots_[id];
+				if (slot.freezeRemaining > 0.0f) {
+					slot.freezeRemaining -= dt;
+				}
+				if (slot.freezeRemaining > 0.0f) {
+					frozenIds_[keep++] = id;
+				} else {
+					slot.freezeRemaining = 0.0f;
+				}
+			}
+			frozenIds_.resize(keep);
+
+			// グループの時限を減らし、残っているものの OR を停止マスクへ足す
+			GroupMask frozenMask = 0;
+			keep = 0;
+			for (GroupFreeze& f : groupFreezes_) {
+				f.remaining -= dt;
+				if (f.remaining > 0.0f) {
+					frozenMask |= f.mask;
+					groupFreezes_[keep++] = f;
+				}
+			}
+			groupFreezes_.resize(keep);
+
+			effectivePausedMask_ = persistentPausedMask_ | frozenMask;
 		}
 
 

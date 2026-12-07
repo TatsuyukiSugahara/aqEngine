@@ -777,7 +777,7 @@ namespace aq
 		void ParticleSystem::Update()
 		{
 			const float deltaTime = aq::Engine::GetDeltaTime();
-			aq::ecs::Foreach<ParticleEmitterComponent, HierarchicalTransformComponent>(
+			aq::ecs::ForeachActive<ParticleEmitterComponent, HierarchicalTransformComponent>(
 				[deltaTime](const aq::ecs::Entity&,
 				            ParticleEmitterComponent*        emitter,
 				            HierarchicalTransformComponent*  htc)

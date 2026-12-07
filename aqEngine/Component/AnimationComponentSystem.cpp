@@ -322,7 +322,7 @@ namespace aq
 		void AnimationSystem::Update()
 		{
 			const float deltaTime = aq::Engine::GetDeltaTime();
-			aq::ecs::Foreach<SkeletalMeshComponent, AnimationComponent>([deltaTime](const aq::ecs::Entity&, SkeletalMeshComponent* skeletalMeshComponent, AnimationComponent* animationComponent)
+			aq::ecs::ForeachActive<SkeletalMeshComponent, AnimationComponent>([deltaTime](const aq::ecs::Entity&, SkeletalMeshComponent* skeletalMeshComponent, AnimationComponent* animationComponent)
 				{
 					animationComponent->Update(deltaTime, skeletalMeshComponent);
 				});
