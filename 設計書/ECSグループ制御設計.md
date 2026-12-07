@@ -80,9 +80,9 @@ context.CreateEntity<EnemyComponent, EnemyAIComponent, ...>();
   自動で追従する。エンティティごとの記憶は要らない。
 - `CreateEntity<Args...>(entityBits)` のような生成時の引数は付けない。個別に足したいときだけ §2.3 の `SetGroupBits`(自動のビットに OR される)。
 
-### 2.2 ビットの一元管理(`GroupTypes.h`)
+### 2.2 ビットの一元管理(`Types.h`)
 
-ビットの定義は**アプリ側の 1 つのヘッダ**(例: `Game/Application/GroupTypes.h`。`ActorTypes.h` などの名前でもよい)に集める。
+ビットの定義は**アプリ側の 1 つのヘッダ**(`Game/Application/Types.h`)に集める。
 コンポーネントの宣言・`PauseGroups`・`SetHiddenMask` はすべてここの名前を使い、数値を直接書かない。
 エンジンは、そのヘッダを書きやすくする**補助だけ**を持つ(ビットの意味は持たない)。
 
@@ -93,7 +93,7 @@ context.CreateEntity<EnemyComponent, EnemyAIComponent, ...>();
 | `GroupRegistry::SetName(uint32_t index, const char*)`(デバッグ用。任意) | ビット番号に名前を付ける。デバッグ UI とログで「ENEMY」のように表示する。登録しなくても動く |
 
 ```cpp
-// Game/Application/GroupTypes.h : アプリのビットの一覧(ここだけを見れば全部わかる)
+// Game/Application/Types.h : アプリのビットの一覧(ここだけを見れば全部わかる)
 #pragma once
 #include "ECS/GroupMask.h"
 
@@ -114,7 +114,7 @@ namespace app::group
 }
 ```
 
-- 起動時に `GroupRegistry::SetName` で名前を付ける呼び出しは、`GroupTypes.h` に対の `GroupTypes.cpp`(`RegisterGroupNames()`)を置いて 1 か所にまとめる。
+- 起動時に `GroupRegistry::SetName` で名前を付ける呼び出しは、`Types.h` に対の `Types.cpp`(`RegisterGroupNames()`)を置いて 1 か所にまとめる。
 - 「対象」と「処理」でビット番号の範囲を分けるのは、アプリの規則(エンジンは区別しない)。
 
 ### 2.3 EntityManager の API
@@ -200,13 +200,13 @@ System 全体を止める場合は、既存の `GetRunModes()` が使える(今�
 | E-04 | 隠す(描画停止)の意味 | 全パスで描かない(影も出ない) |
 | E-05 | コンポーネントのビットの意味 | 「そのコンポーネントを**走査する System**が止まる」(エンティティ全体は止まらない。同じエンティティを走査する別の System は動く) |
 | E-06 | コンポーネントのビットをデータ(Prefab / リフレクション)でも持つか | 持たない(コード側の宣言だけ。実行時に変えられない)。実行時に変えたいものは `SetGroupBits` で表す |
-| E-08 | ビットの一元管理 | アプリ側の `GroupTypes.h` に集める。エンジンは `GroupMask.h`(`GroupBit`・重複確認)と、デバッグ用の `GroupRegistry::SetName` を持つ |
+| E-08 | ビットの一元管理 | アプリ側の `Types.h` に集める。エンジンは `GroupMask.h`(`GroupBit`・重複確認)と、デバッグ用の `GroupRegistry::SetName` を持つ |
 | E-07 | エンティティのビットの付け方 | コンポーネントの `EntityGroupBits` で**自動**(生成・Add/Remove に追従)。個別の `SetGroupBits` は足したいときだけ |
 
 ## 9. チェックポイント
 
-- [ ] ビットの数値がアプリの `GroupTypes.h` 以外に書かれていない(コンポーネントの宣言も `PauseGroups` もその名前を使う)
-- [ ] `GroupTypes.h` の `static_assert`(重複確認)が、わざとビットを重ねると失敗する
+- [ ] ビットの数値がアプリの `Types.h` 以外に書かれていない(コンポーネントの宣言も `PauseGroups` もその名前を使う)
+- [ ] `Types.h` の `static_assert`(重複確認)が、わざとビットを重ねると失敗する
 - [ ] 既存の `Foreach` の挙動が変わっていない(オプトインの走査だけが判定する)
 - [ ] `GroupBits` / `EntityGroupBits` を書かないコンポーネントは 0 として扱われ、既存のコンポーネントを書き換えなくてよい
 - [ ] 2 つの値が型情報へ写り、Prefab・実行時の型リストからの生成でも同じ値で Chunk の `entityGroupBits` が決まる

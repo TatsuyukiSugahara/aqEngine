@@ -111,7 +111,7 @@
 </figure>
 
 <h2>3. Component を作るときの設定</h2>
-<pre><code>// Game/Application/GroupTypes.h : ビットの一覧はここ 1 か所(意味はアプリが決める)
+<pre><code>// Game/Application/Types.h : ビットの一覧はここ 1 か所(意味はアプリが決める)
 namespace app::group {
     constexpr aq::ecs::GroupMask PLAYER = aq::ecs::GroupBit(0);   // GroupBit(n) = 1u &lt;&lt; n(範囲外はコンパイルエラー)
     constexpr aq::ecs::GroupMask ENEMY  = aq::ecs::GroupBit(1);
@@ -210,7 +210,7 @@ em.SetHiddenMask(app::group::FX);                      // 演出を描かない<
 <tr><td>E-04</td><td>隠すの意味</td><td>全パスで描かない(影も出ない)</td></tr>
 <tr><td>E-05</td><td>コンポーネントのビットの意味</td><td>「そのコンポーネントを走査する System が止まる」(エンティティ全体は止めない)</td></tr>
 <tr><td>E-06</td><td>コンポーネントのビットをデータでも持つか</td><td>持たない(コードの宣言だけ)</td></tr>
-<tr><td>E-08</td><td>ビットの一元管理</td><td>アプリ側の <code>GroupTypes.h</code> に集める。エンジンは <code>GroupBit</code>・重複確認・デバッグ用の名前登録を持つ</td></tr>
+<tr><td>E-08</td><td>ビットの一元管理</td><td>アプリ側の <code>Types.h</code> に集める。エンジンは <code>GroupBit</code>・重複確認・デバッグ用の名前登録を持つ</td></tr>
 <tr><td>E-07</td><td>エンティティのビットの付け方</td><td>コンポーネントの <code>EntityGroupBits</code> で自動(Add/Remove に追従)。<code>SetGroupBits</code> は足したいときだけ</td></tr>
 </table>
 <div class="note">承認または修正指示をもらえれば、E1(コア)→ E2(エンジンの System)の順に実装します。</div>
