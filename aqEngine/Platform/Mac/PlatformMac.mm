@@ -3,6 +3,7 @@
 // (Win32 は PlatformWin32.cpp、UWP は PlatformUWP.cpp が代替)。
 #if defined(AQ_PLATFORM_MAC)
 #include "Platform/Mac/PlatformMac.h"
+#include "Platform/Common/DebugOutput.h"
 #include "HID/Mac/CocoaInputSink.h"
 #if defined(AQ_IMGUI)
 #include "Platform/Mac/MacImGui.h"
@@ -247,8 +248,6 @@ namespace aq
 	{
 		namespace
 		{
-			// ユーザーデータを置くフォルダ名。ゲーム名が変わったらここを変える。
-			static constexpr char APP_FOLDER_NAME[] = "AquaDash";
 		}
 
 
@@ -518,14 +517,14 @@ namespace aq
 
 				@autoreleasepool
 				{
-					// ~/Library/Application Support/AquaDash/ を使う。.app の Contents/Resources は
+					// ~/Library/Application Support/<アプリ名>/ を使う(アプリ名は aq::SetAppName。既定 AquaDash)。.app の Contents/Resources は
 					// 読み取り専用なので書き込み先にできない(設計書 Mac移植 の aqBundleApp)。
 					// ホーム配下は他アプリと共有なので、アプリ名の階層をここで足す。
 					NSArray* paths = NSSearchPathForDirectoriesInDomains(
 						NSApplicationSupportDirectory, NSUserDomainMask, YES);
 					if ([paths count] > 0)
 					{
-						NSString* appName   = [NSString stringWithUTF8String:APP_FOLDER_NAME];
+						NSString* appName   = [NSString stringWithUTF8String:aq::GetAppName()];
 						NSString* directory = [[paths objectAtIndex:0] stringByAppendingPathComponent:appName];
 
 						// 無ければ作る(中間ディレクトリも含む)。既存なら成功扱いになる。

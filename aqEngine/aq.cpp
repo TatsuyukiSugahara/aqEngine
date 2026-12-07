@@ -183,6 +183,32 @@ namespace aq
 	}
 
 
+	namespace
+	{
+		/** アプリ名の置き場。既定は従来の固定値(保存先フォルダ名・logcat タグ)と同じ。関数内 static にして初期化順に依存しない */
+		std::string& AppNameStorage()
+		{
+			static std::string appName = "AquaDash";
+			return appName;
+		}
+	}
+
+
+	void SetAppName(const char* name)
+	{
+		// 空・nullptr は無視する(保存先のフォルダ名が空になるのを防ぐ)
+		if (name != nullptr && name[0] != '\0') {
+			AppNameStorage() = name;
+		}
+	}
+
+
+	const char* GetAppName()
+	{
+		return AppNameStorage().c_str();
+	}
+
+
 #if defined(AQ_PLATFORM_WIN32)
 	namespace
 	{

@@ -1,6 +1,6 @@
 # aqEngine — C++ ゲームエンジン / 技術ポートフォリオ
 
-> シューティングやアクションなどのゲームを作れることを目標にした、C++ 製の自作ゲームエンジンと、その上で動くゲーム。
+> シューティングやアクションなどのゲームを作れることを目標にした、C++ 製の自作ゲームエンジン。
 
 **開発期間**: 2024 年 8 月 〜 現在（継続開発中）
 **開発形態**: 個人開発
@@ -16,22 +16,35 @@
 描画 API（DirectX11 / DirectX12 / Vulkan）の選択は、`ENGINE_GRAPHICS_*` マクロによる **ビルド時切り替え**です（既定は D3D12）。
 実行時の動的切り替えではなく、ビルド構成でバックエンドを固定する方式を採っています。
 
-エンジン本体（`aqEngine`）と、それを利用して動作するゲーム（`Game`）の 2 層構成で開発しています。
+このリポジトリは**エンジンだけ**を持ちます。ゲームはゲームごとの別リポジトリで、このリポジトリをサブモジュール `Engine/` として取り込んで作ります
+（構成は [リポジトリ分離設計](設計書/リポジトリ分離設計.md)）。動作確認用の最小サンプルは [Sample/](Sample/README.md) にあります。
+
+### リポジトリの構成
+
+| フォルダ | 内容 |
+| --- | --- |
+| `aqEngine/` | エンジン本体のソース（`#include "aqEngine/..."` の基点。アセットの基点 `aqEngine/Assets` もここ） |
+| `Editor/` | エディタ（ヒエラルキー / インスペクター / シーンビュー）。ゲームのコードとリンクして動くので、ゲーム側のリポジトリからビルドする |
+| `Sample/` | 箱が 1 個出るだけの最小サンプル（エンジン単体の動作確認用） |
+| `Tools/` | ビルド補助・アセット変換・テスト（ReflectionTest / MixerTest）・Unity のパーティクル書き出し（`Tools/Unity/`）など |
+| `ThirdParty/` | 同梱している外部ライブラリ（Bullet / ImGui / DirectXTex など） |
+| `cmake/` | CMake の共通部（ゲーム側のルートからも `include` して使う） |
+| `設計書/` | エンジンの設計書（[索引](設計書/README.md)） |
 
 ### スクリーンショット
 
 | タイトル画面 | ステージを走っているところ |
 | --- | --- |
 | ![タイトル画面](Docs/Images/game_title.jpg) | ![ステージ](Docs/Images/game_stage.jpg) |
-| 検証用ゲーム「AQUA DASH」のタイトル。海・空・雲・UI（文字の縁取り、ステージ選択のパネル）をすべてエンジンで描画しています。 | ステージ 1 を時速 286km で走っている状態。道路の両側の草（約 10 万本のインスタンス描画）、右上のタイム、左上のミニマップ、下のコイン数と速度は、すべてエンジンの UI と描画で出しています。 |
+| エンジンで作ったゲームの例（検証用の「AQUA DASH」）のタイトル。海・空・雲・UI（文字の縁取り、ステージ選択のパネル）をすべてエンジンで描画しています。 | ステージ 1 を時速 286km で走っている状態。道路の両側の草（約 10 万本のインスタンス描画）、右上のタイム、左上のミニマップ、下のコイン数と速度は、すべてエンジンの UI と描画で出しています。 |
 
-いずれも D3D12 バックエンド・Windows（RTX 5070）で、エディタのゲームビューから撮影したものです。
+いずれも D3D12 バックエンド・Windows（RTX 5070）で、エディタのゲームビューから撮影したものです。ゲームのコードはこのリポジトリには含まれません（別リポジトリ）。
 
 ### アーキテクチャ
 
 ```mermaid
 flowchart LR
-    Game[Game / ゲームロジック] --> Engine[aqEngine]
+    Game[ゲーム（別リポジトリ）] --> Engine[aqEngine]
     Engine --> ECS[ECS / Prefab / Level]
     Engine --> Rendering[Rendering]
     Engine --> Resource[Resource / ThreadPool]
@@ -83,23 +96,31 @@ Windows 版の開発・性能確認はメインの開発 PC で行い、Mac・iO
 
 ## ビルドと実行
 
+このリポジトリ単体で、エンジンと `Sample` をビルドして動かせます。
+
 1. **必要環境**
    - デスクトップ: Visual Studio 2026（v145 ツールセット）
    - Xbox（UWP）: Visual Studio と v142 ツールセット
    - Windows SDK 10.0.26100.0（UWP は 10.0.22621.0）
    - C++20 対応
    - Vulkan バックエンドをビルドする場合のみ Vulkan SDK が別途必要
-2. **ソリューション**: `DirectX.sln` を開く
-3. **構成の選択**
-   - デスクトップ: `Debug` / `Release`（`x64`）
-   - Xbox（UWP）: `DebugXbox` / `ReleaseXbox`
-4. **描画バックエンドの切り替え**
-   - MSBuild プロパティ `AqGraphicsApi`（`Game/GraphicsApi.props`）で選ぶ。既定は **D3D12**
-   - 例: `msbuild DirectX.sln /p:Configuration=Release /p:Platform=x64 /p:AqGraphicsApi=D3D11`
+2. **短いパスに clone する**（例 `C:\GitqEngine`。深いパスだと CMake のコンパイラ検出が失敗する）。
+3. **ソリューション**: `aqEngine.sln`（エンジンと ThirdParty のみ）。新しい clone では先に NuGet を復元する
+   - `msbuild aqEngine.sln -t:Restore -p:RestorePackagesConfig=true -p:Configuration=Debug -p:Platform=x64`
+   - `msbuild aqEngine.sln -p:Configuration=Debug -p:Platform=x64 -m`（Bullet の `.lib` もここでできる）
+4. **構成の選択**: `Debug` / `Release`（`x64`）。Xbox（UWP）は `DebugXbox` / `ReleaseXbox`
+5. **描画バックエンドの切り替え**
+   - MSBuild プロパティ `AqGraphicsApi`（`aqEngine/GraphicsApi.props`）で選ぶ。既定は **D3D12**
+   - 例: `msbuild aqEngine.sln /p:Configuration=Release /p:Platform=x64 /p:AqGraphicsApi=D3D11`
    - `ENGINE_GRAPHICS_*` の定義とリンクするライブラリの両方がこのプロパティから決まるため、
      `aq.h` を編集する必要はない（複数同時定義はビルドエラーになる）
    - CMake からビルドする場合は同じ意味のキャッシュ変数 `AQ_GRAPHICS_API` を使う
-5. **実行**: `Game`（`DirectX.vcxproj`）をスタートアッププロジェクトにして起動
+6. **CMake（Windows / Mac / iOS / Android）**: `cmake --preset windows-vs2026`、`cmake --build build/windows-vs2026 --config Debug --target Sample`
+   （Windows では先に手順 3 で Bullet の `.lib` を作る。Mac / iOS / Android は [Tools/SetupCMake/README.md](Tools/SetupCMake/README.md)）
+7. **実行**: `Sample` を `Sample/` を作業ディレクトリにして起動（手順は [Sample/README.md](Sample/README.md)）
+
+ゲームを作るときは、ゲーム側のリポジトリでこのリポジトリを `Engine/` として取り込みます
+（ゲーム側の sln / CMake の作り方は [リポジトリ分離設計](設計書/リポジトリ分離設計.md) §2・§4 と [ゲーム分離設計](設計書/ゲーム分離設計.md)）。
 
 > ※作業ディレクトリやアセットの配置など、実行時の前提はプロジェクト設定に依存します。
 
@@ -168,7 +189,7 @@ CPU 側で同じ判定をしてインデックスを毎フレーム転送する�
 
 ### パーティクルシステム（検証中）
 - **Unity ParticleSystem の主要機能への対応を進めている**（まだ完全ではなく、一部はサブセット・近似。見た目が Unity と一致するかを検証中）
-- Unity 側の[専用エクスポータ](Unity/Editor/AqParticleExporter.cs)で `.particle` 形式へ変換し、エンジンで再生
+- Unity 側の[専用エクスポータ](Tools/Unity/Editor/AqParticleExporter.cs)で `.particle` 形式へ変換し、エンジンで再生
 - Billboard / Mesh の両レンダラに対応（3D Start Rotation / Size、Separate Axes、UV Tiling など）
 - **ufbx** による FBX メッシュ読み込み
 

@@ -68,7 +68,7 @@
 
 ```
 Unity ParticleSystem
-   │  Unity/Editor/AqParticleExporter.cs（Tools > aqEngine > Export ParticleSystem）
+   │  Tools/Unity/Editor/AqParticleExporter.cs（Tools > aqEngine > Export ParticleSystem）
    ▼
 xxx.particle（.particle v1 / SimpleJson でパース）
    │  ParticleLoader：JSON → 焼き込み（カーブ/グラデを LUT 化）
@@ -210,7 +210,7 @@ ParticleSystem（ecs System）= CPU sim → ビルボード RenderItem → Rende
 | `aqEngine/Particle/ParticleRandom.h` | シード→ハッシュ、`Hash(seed ^ 項目ID)` ヘルパ |
 | `aqEngine/Component/ParticleComponentSystem.h/.cpp` | ECS コンポーネント（SoA プール・再生状態）＋更新システム（`ecs::SystemBase`）を同居 |
 | `Game/Assets/Shader/Particle.fx`（配置は要確認） | パーティクル VS/PS |
-| `Unity/Editor/AqParticleExporter.cs` | Unity 側エクスポータ |
+| `Tools/Unity/Editor/AqParticleExporter.cs` | Unity 側エクスポータ |
 | `Game/Assets/Particle/FX_Explosion.particle` | ローダーテスト用サンプル（.particle アセット） |
 
 
@@ -226,7 +226,7 @@ ParticleSystem（ecs System）= CPU sim → ビルボード RenderItem → Rende
 - `aqEngine/Resource/ParticleSystemData.h` … `aq::res::ResourceBase` 派生のイミュータブルリソース。`GetEmitter(i)` 等
 - `aqEngine/Resource/ParticleLoader.h/.cpp` … `Loading()` で JSON パース＋Hermite→64サンプル LUT 焼き込み。`version==1` 検証
 - `Game/Assets/Particle/FX_Explosion.particle` … Sparks+Smoke 2エミッタ
-- `Unity/Editor/AqParticleExporter.cs` … `Tools > aqEngine > Export ParticleSystem`
+- `Tools/Unity/Editor/AqParticleExporter.cs` … `Tools > aqEngine > Export ParticleSystem`
 - 登録: `Engine.vcxproj`/`.filters`（`ParticleTypes.h`→Particle フィルタ、他→Resource フィルタ）、
   `Game/Application/Application.cpp`（`RegisterBank` + `Reflection`）
 - 使い方: `aq::res::ResourceManager::Get().Load<aq::res::ParticleSystemData>("path/xxx.particle")`

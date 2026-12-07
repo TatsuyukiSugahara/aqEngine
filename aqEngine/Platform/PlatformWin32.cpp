@@ -3,6 +3,7 @@
 // 本体をガードして空 TU にする(UWP は PlatformUWP.cpp、Mac は PlatformMac.mm が代替)。
 #if defined(AQ_PLATFORM_WIN32)
 #include "Platform/PlatformWin32.h"
+#include "Platform/Common/DebugOutput.h"
 #ifdef AQ_IMGUI
 #include <imgui/imgui.h>
 #include <imgui/imgui_impl_win32.h>
@@ -20,9 +21,6 @@ namespace aq
 	{
 		namespace
 		{
-			// ユーザーデータを置くフォルダ名。ゲーム名が変わったらここを変える。
-			static constexpr char APP_FOLDER_NAME[] = "AquaDash";
-
 			// 入力協調用の非表示ウィンドウのクラス名。メインウィンドウとは別クラスにして、
 			// MsgProc(WM_DESTROY で PostQuitMessage する)を通らないようにする。
 			static constexpr TCHAR INPUT_COOPERATIVE_CLASS_NAME[] = TEXT("AqInputCooperative");
@@ -274,7 +272,7 @@ namespace aq
 			{
 				userDataDirectoryResolved_ = true;
 
-				// %LOCALAPPDATA%\AquaDash\ を使う。実行ディレクトリは Program Files 配下だと
+				// %LOCALAPPDATA%\<アプリ名>\ を使う(アプリ名は aq::SetAppName。既定 AquaDash)。実行ディレクトリは Program Files 配下だと
 				// 書き込めないため、ユーザーごとのローカルアプリデータへ置く。
 				// ユーザーホームは他アプリと共有なので、アプリ名の階層をここで足す。
 				char localAppData[MAX_PATH] = {};
@@ -284,7 +282,7 @@ namespace aq
 				{
 					std::string directory = localAppData;
 					directory += "\\";
-					directory += APP_FOLDER_NAME;
+					directory += aq::GetAppName();
 
 					// 既にあれば ERROR_ALREADY_EXISTS で失敗するので、それは成功として扱う。
 					if (::CreateDirectoryA(directory.c_str(), nullptr)

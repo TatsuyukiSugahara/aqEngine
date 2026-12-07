@@ -30,7 +30,7 @@ param(
 	# 同梱するネイティブライブラリ。既定は -Config / -Abi から組み立てる
 	[string]$SoPath,
 
-	# 出力する APK。既定は build\android-<abi>\AquaDash-<config>.apk
+	# 出力する APK。既定は <ゲームのルート>\build\android-<abi>\<ゲームのルートのフォルダ名>-<config>.apk
 	[string]$OutApk,
 
 	[ValidateSet('Debug', 'Release')]
@@ -64,6 +64,7 @@ param(
 	# 検証レイヤの .so を明示指定する(自動探索で見つからない場合)
 	[string]$ValidationLayerPath,
 
+	# AndroidManifest.xml。既定は <ゲームのルート>\Android\AndroidManifest.xml(マニフェストはゲームごとに持つ。label と package が違う)
 	[string]$ManifestPath,
 
 	# 署名に使う keystore。無ければデバッグ用を自動生成する
@@ -307,13 +308,13 @@ if (-not $presetDirByAbi.ContainsKey($Abi)) {
 $buildDir = Join-Path $gameRoot ('build\' + $presetDirByAbi[$Abi])
 
 if ([string]::IsNullOrWhiteSpace($ManifestPath)) {
-	$ManifestPath = Join-Path $engineRoot 'Android\AndroidManifest.xml'
+	$ManifestPath = Join-Path $gameRoot 'Android\AndroidManifest.xml'
 }
 if ([string]::IsNullOrWhiteSpace($SoPath)) {
 	$SoPath = Join-Path $buildDir "lib\$Config\libGame.so"
 }
 if ([string]::IsNullOrWhiteSpace($OutApk)) {
-	$OutApk = Join-Path $buildDir ('AquaDash-' + $Config.ToLower() + '.apk')
+	$OutApk = Join-Path $buildDir ((Split-Path $gameRoot -Leaf) + '-' + $Config.ToLower() + '.apk')
 }
 if ([string]::IsNullOrWhiteSpace($Keystore)) {
 	$Keystore = Join-Path $env:USERPROFILE '.android\debug.keystore'
