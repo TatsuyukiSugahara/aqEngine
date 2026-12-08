@@ -1,6 +1,6 @@
 # ECS グループ制御設計(一時停止・描画停止・ヒットストップ)
 
-> 対象コミット: caabd96 / 最終更新: 2026-12-07 / **状態: 承認済み。E1・E2 実装済み(Windows でのビルドと `ECSGroupTest` の実行が未。§10)**
+> 対象コミット: cf1eefe / 最終更新: 2026-12-08 / **状態: 承認済み。E1・E2 実装済み(Windows で MSVC のビルドと `ECSGroupTest` の実行まで済み。`Sample` の目視が未。§10)**
 
 **エンティティ**と**コンポーネントの型**に、アプリが意味を決める**グループビット**(数値)を持たせ、`EntityManager` に対して
 「このビットに当たるものを止める」「描画しない」「指定した秒数だけ止める(ヒットストップ)」を指示できるようにする。
@@ -256,7 +256,9 @@ System 全体を「モード」で止める既存の `GetRunModes()` は変え�
 
 - 確かめたこと: `Chunk.cpp` と `EntityManager.cpp` を Mac(clang)で単独にコンパイルし、エンティティ・型・個別のビット、隠す、1 体とグループの時限(長い方・切れる)、
   破棄とスロット再利用、Add / Remove への追従を実行して通した。`System.h` の変更は構文チェックだけ。
-- **確かめていないこと(Windows 機の宿題)**: `Engine` ごとのビルド(MSVC)、`ECSGroupTest` の実行(System の停止と `EntityContext` の経路は、ここでだけ試す)、
-  `Sample` の起動で描画が今までどおりであること、止めた箱のアニメと隠した箱の目視。
+- 確かめたこと(Windows、2026-12-08): MSVC(VS 2026)でエンジンをビルドし(ゲーム側の sln と CMake)、`ECSGroupTest` の T1〜T10 が Debug で通った。
+  最初の実行では 2 つの誤りで落ちていたので直した: `ThreadPool::Initialize` を呼ばずに System を更新していた(`SystemManager::Update` はスレッドプールで動く)、
+  T4 の最後で停止マスクを 0 に戻したあとフレームを進めずに T5 で数えていた(停止マスクは次の `BeginFrame` で確定する)。
+- **確かめていないこと(Windows 機の宿題)**: `Sample` の起動で描画が今までどおりであること、止めた箱のアニメと隠した箱の目視。`ECSGroupTest` の Release(Bullet の Release 版 `.lib` が無く未ビルド)。
 - 判定の補足: 時限は `RequestFreeze*` の次の `FlushCommands` でスロット / 配列へ入り、次の `BeginFrame` から効く(命中の 1 フレーム後)。
   `BeginFrame` の減らし方が `dt` なので、反映したフレームの `dt` ぶんは先に引かれる。

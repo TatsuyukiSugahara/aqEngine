@@ -90,6 +90,8 @@ namespace
 
 int main()
 {
+	// System の Update はスレッドプールで走るので、EntityContext より先に作る(無いと最初の Update で落ちる)
+	aq::util::ThreadPool::Initialize(2);
 	EntityContext::Initialize();
 	EntityContext& ctx = EntityContext::Get();
 	ctx.AddSystem<AiSystem>();
@@ -135,6 +137,7 @@ int main()
 	ctx.UpdateWithDeltaTime(0.016f);
 	CHECK(CountActive<PlainComponent>() == 1);   // e2(ビット 0)だけ動く。e3 は ENEMY で止まる
 	ctx.SetPausedMask(0);
+	ctx.UpdateWithDeltaTime(0.0f);               // 停止マスクは次のフレームの先頭で確定する
 
 	std::printf("T5 描画停止(止める・隠すは独立)\n");
 	ctx.SetHiddenMask(ENEMY);
@@ -211,6 +214,7 @@ int main()
 	CHECK(e5.GetGroupBits() == 0);
 
 	EntityContext::Finalize();
+	aq::util::ThreadPool::Finalize();
 	if (g_failures == 0) { std::printf("OK\n"); }
 	else                 { std::printf("NG: %d 件失敗\n", g_failures); }
 	return g_failures;
