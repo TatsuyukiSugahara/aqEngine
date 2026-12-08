@@ -7,6 +7,7 @@
 #include "Graphics/IShader.h"
 #include <algorithm>
 #include <cmath>
+#include <mutex>
 #ifdef AQ_DEBUG_IMGUI
 #include <imgui/imgui.h>
 #endif
@@ -394,6 +395,73 @@ namespace aq
 		}
 
 
+		namespace
+		{
+			/** GPU が使い終わるまで保留するバッファ (フレーム数の余裕は、飛行中フレーム + レンダースレッドの遅れ) */
+			constexpr uint32_t RETIRE_FRAME_COUNT = 8;
+
+			struct RetiredBuffers
+			{
+				std::shared_ptr<graphics::IVertexBuffer> vb;
+				std::shared_ptr<graphics::IIndexBuffer>  ib;
+				uint32_t framesLeft = RETIRE_FRAME_COUNT;
+			};
+
+			std::mutex                  gRetiredMutex;
+			std::vector<RetiredBuffers> gRetired;
+		}
+
+
+		void ParticleEmitterRenderState::Retire()
+		{
+			if (!vb && !ib) return;
+			RetiredBuffers r;
+			r.vb = std::move(vb);
+			r.ib = std::move(ib);
+			vb.reset();
+			ib.reset();
+			quadCapacity = 0;
+			std::lock_guard<std::mutex> lock(gRetiredMutex);
+			gRetired.push_back(std::move(r));
+		}
+
+
+		ParticleEmitterRenderState& ParticleEmitterRenderState::operator=(const ParticleEmitterRenderState& o)
+		{
+			if (this == &o) return *this;
+			Retire();
+			vb = o.vb; ib = o.ib;
+			quadCapacity = o.quadCapacity; vertsPerParticle = o.vertsPerParticle; idxPerParticle = o.idxPerParticle;
+			return *this;
+		}
+
+
+		ParticleEmitterRenderState& ParticleEmitterRenderState::operator=(ParticleEmitterRenderState&& o) noexcept
+		{
+			if (this == &o) return *this;
+			Retire();
+			vb = std::move(o.vb); ib = std::move(o.ib);
+			quadCapacity = o.quadCapacity; vertsPerParticle = o.vertsPerParticle; idxPerParticle = o.idxPerParticle;
+			return *this;
+		}
+
+
+		void ParticleEmitterRenderState::ReleaseRetired()
+		{
+			// 解放はロックの外で行う (デストラクタが重いことがある)。
+			std::vector<RetiredBuffers> release;
+			{
+				std::lock_guard<std::mutex> lock(gRetiredMutex);
+				for (RetiredBuffers& r : gRetired) {
+					if (r.framesLeft > 0) --r.framesLeft;
+				}
+				auto it = std::partition(gRetired.begin(), gRetired.end(), [](const RetiredBuffers& r) { return r.framesLeft > 0; });
+				release.assign(std::make_move_iterator(it), std::make_move_iterator(gRetired.end()));
+				gRetired.erase(it, gRetired.end());
+			}
+		}
+
+
 		void ParticleEmitterComponent::Simulate(float dt, const aq::math::Vector3& worldOrigin,
 		                                        const aq::math::Quaternion& worldRotation)
 		{
@@ -489,6 +557,7 @@ namespace aq
 			    && rs.vertsPerParticle == vpp && rs.idxPerParticle == ipp) return;
 			if (maxParticles == 0 || vpp == 0 || ipp == 0) return;
 
+			rs.Retire();
 			const uint32_t vtxCount = vpp * maxParticles;
 			std::vector<aq::rendering::ParticleVertex> zero(vtxCount);
 			rs.vb = graphics::GraphicsDevice::Get().CreateDynamicVertexBuffer(
@@ -590,6 +659,7 @@ namespace aq
 			if (rs.vb && rs.ib && rs.quadCapacity >= quadCap) return;
 			if (quadCap == 0) return;
 
+			rs.Retire();
 			const uint32_t vtxCount = quadCap * 4u;
 			std::vector<aq::rendering::ParticleVertex> zero(vtxCount);
 			rs.vb = graphics::GraphicsDevice::Get().CreateDynamicVertexBuffer(
@@ -783,6 +853,7 @@ namespace aq
 
 		void ParticleSystem::Update()
 		{
+			ParticleEmitterRenderState::ReleaseRetired();
 			const float deltaTime = aq::Engine::GetDeltaTime();
 			aq::ecs::Foreach<ParticleEmitterComponent, HierarchicalTransformComponent>(
 				[deltaTime](const aq::ecs::Entity&,

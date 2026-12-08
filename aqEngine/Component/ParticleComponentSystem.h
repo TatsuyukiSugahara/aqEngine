@@ -60,6 +60,22 @@ namespace aq
 			uint32_t quadCapacity = 0;     // vb/ib が確保している粒子数
 			uint32_t vertsPerParticle = 0; // Mesh 用: 1 粒子あたり頂点数 (billboard は 4 相当・未使用)
 			uint32_t idxPerParticle   = 0; // Mesh 用: 1 粒子あたり index 数
+
+			ParticleEmitterRenderState() = default;
+			ParticleEmitterRenderState(const ParticleEmitterRenderState&) = default;
+			ParticleEmitterRenderState(ParticleEmitterRenderState&&) noexcept = default;
+			ParticleEmitterRenderState& operator=(const ParticleEmitterRenderState& o);
+			ParticleEmitterRenderState& operator=(ParticleEmitterRenderState&& o) noexcept;
+			~ParticleEmitterRenderState() { Retire(); }
+
+			/**
+			 * vb / ib を手放す。GPU が使用中のことがある (エンティティ破棄・容量の拡張) ので、すぐには解放せず
+			 * 数フレーム保留する (保留列は ParticleSystem が毎フレーム掃除する)。D3D12 の OBJECT_DELETED_WHILE_STILL_IN_USE 対策。
+			 */
+			void Retire();
+
+			/** 保留列を 1 フレーム進め、十分に経ったバッファを解放する (ParticleSystem::Update から呼ぶ)。 */
+			static void ReleaseRetired();
 		};
 
 
