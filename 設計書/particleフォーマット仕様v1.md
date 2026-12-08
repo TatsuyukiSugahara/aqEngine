@@ -157,6 +157,9 @@ ScalarValue の `Evaluate(t, r)` に渡す `t` / `r` は項目によって異な
 
 Transform スケールは v1 非対応(エクスポータが警告)。
 
+**ランタイムの向き**: 放出方向・形・`velocityOverLifetime`(Local)は、`localRotationEuler` の外側に、同じエンティティの `HierarchicalTransformComponent` のワールド回転を掛けた向きで計算する(回転が単位なら `localRotationEuler` のまま)。
+Local 空間の粒子は放出した時点の向きで固定され、あとからエンティティを回しても付いて来ない。`SetPlaying(false)` の間は、生きている粒子の更新も新規放出も止まる。
+
 ### 7.2 `initial`(生成時の初期値)
 
 | キー | 型 | 既定値 | 説明 |

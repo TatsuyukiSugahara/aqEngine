@@ -105,7 +105,7 @@ namespace aq
 			void SetAsset(const char* path);
 			const std::string& GetAssetPath() const { return assetPath_; }
 
-			/** 再生/停止。停止中は既存粒子の更新も新規放出も行わない。 */
+			/** 再生/停止。停止中は既存粒子の更新も新規放出も行わない(描画は残る)。 */
 			void SetPlaying(bool v) { playing_ = v; }
 			bool IsPlaying() const  { return playing_; }
 
@@ -116,9 +116,12 @@ namespace aq
 
 			/**
 			 * dt 秒ぶんシミュレーションを進める (ParticleSystem から毎フレーム)。
-			 * worldOrigin は同居する HTC のワールド位置。ロード未完了なら何もしない。
+			 * worldOrigin / worldRotation は同居する HTC のワールド位置・回転。
+			 * 放出方向・形は アセットの localRotationEuler の外側にワールド回転を掛けた向きになる。
+			 * ロード未完了なら何もしない。
 			 */
-			void Simulate(float dt, const aq::math::Vector3& worldOrigin);
+			void Simulate(float dt, const aq::math::Vector3& worldOrigin,
+			              const aq::math::Quaternion& worldRotation = aq::math::Quaternion::Identity);
 
 			/**
 			 * 生存粒子からカメラ向きビルボードを生成し、動的 VB を更新して
