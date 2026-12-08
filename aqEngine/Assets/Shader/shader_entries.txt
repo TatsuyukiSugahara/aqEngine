@@ -40,6 +40,8 @@ DoFFocus.fx           main       cs   # [参照] Rendering/PostProcess/Effects/D
 DualBlurDown.fx       main       cs   # [参照] Rendering/PostProcess/Effects/BloomEffect.cpp
 DualBlurUp.fx         main       cs   # [参照] Rendering/PostProcess/Effects/BloomEffect.cpp
 DualBlurUpAccum.fx    main       cs   # [参照] Rendering/PostProcess/Effects/BloomEffect.cpp
+GroundDisc.fx        VSMain     vs   # [参照] Graphics/StaticMesh.cpp
+GroundDisc.fx        PSMain     ps   # [参照] Graphics/StaticMesh.cpp
 HiZDownsample.fx      main       cs   # [参照] Rendering/Occlusion/HiZRenderer.cpp
 HiZReconstruct.fx     main       cs   # [参照] Rendering/Occlusion/HiZRenderer.cpp
 InstancedGrass.fx     VSMain     vs   # [参照] Graphics/InstancedStaticMesh.cpp

@@ -160,9 +160,16 @@ namespace aq
 					std::shared_ptr<aq::graphics::IVertexBuffer> vb;
 					std::shared_ptr<aq::graphics::IIndexBuffer>  ib;
 					GetSharedBoxMesh(vb, ib);
+					if (useGroundDisc_) { usePBR_ = false; }   // 地面の円を優先する
 					staticMesh_.InitializeShared(vb, ib, ArraySize(BOX_INDEX_BUFFER),
-						usePBR_ ? aq::graphics::StaticMesh::ShaderType::PBRLit
-						        : aq::graphics::StaticMesh::ShaderType::SimpleBox);
+						useGroundDisc_ ? aq::graphics::StaticMesh::ShaderType::GroundDisc
+						: usePBR_     ? aq::graphics::StaticMesh::ShaderType::PBRLit
+						              : aq::graphics::StaticMesh::ShaderType::SimpleBox);
+					if (useGroundDisc_)
+					{
+						staticMesh_.SetForwardTranslucent(true);
+						staticMesh_.SetParameter(1, aq::math::Vector4(discFill_, discRingWidth_, 0.0f, 0.0f));
+					}
 					if (usePBR_)
 					{
 						// PBR の材質値は InitializeShared (= SetShaderType) の後に入れる
@@ -220,6 +227,29 @@ namespace aq
 			usePBR_       = true;
 			pbrMetallic_  = metallic;
 			pbrRoughness_ = roughness;
+		}
+
+
+		void BoxStaticMeshComponent::SetGroundDisc()
+		{
+			// シェーダ種別は初期化時にしか決められない
+			if (componentState_ != ComponentState::Loading)
+			{
+				return;
+			}
+			useGroundDisc_ = true;
+		}
+
+
+		void BoxStaticMeshComponent::SetDiscParams(const float fill, const float ringWidth)
+		{
+			discFill_      = fill;
+			discRingWidth_ = ringWidth;
+			// 初期化前は保持のみ。Update の初期化完了時に反映する。
+			if (componentState_ == ComponentState::Completed && useGroundDisc_)
+			{
+				staticMesh_.SetParameter(1, aq::math::Vector4(discFill_, discRingWidth_, 0.0f, 0.0f));
+			}
 		}
 
 

@@ -29,7 +29,12 @@ namespace aq
 				{ "aqEngine/Assets/Shader/TerrainLit.fx",        "VSMain", "aqEngine/Assets/Shader/TerrainLit.fx",        "PSMain", "aqEngine/Assets/Shader/TerrainPBRGBuffer.fx", "PSMain" },  // TerrainPBRLit
 				{ "aqEngine/Assets/Shader/InstancedSimple.fx",   "VSMain", "aqEngine/Assets/Shader/InstancedSimple.fx",   "PSMain", nullptr,                                       nullptr  },  // InstancedSimple
 				{ "aqEngine/Assets/Shader/InstancedModelTex.fx", "VSMain", "aqEngine/Assets/Shader/InstancedModelTex.fx", "PSMain", nullptr,                                       nullptr  },  // InstancedTextured
+				// InstancedGrass は InstancedStaticMesh 側でシェーダを引くのでここでは使わない。enum の添字を合わせる埋め草
+				{ "aqEngine/Assets/Shader/InstancedGrass.fx",    "VSMain", "aqEngine/Assets/Shader/InstancedGrass.fx",    "PSMain", nullptr,                                       nullptr  },  // InstancedGrass (埋め草)
+				{ "aqEngine/Assets/Shader/GroundDisc.fx",        "VSMain", "aqEngine/Assets/Shader/GroundDisc.fx",        "PSMain", nullptr,                                       nullptr  },  // GroundDisc
 			};
+			static_assert(sizeof(shaderInformations) / sizeof(shaderInformations[0]) == static_cast<size_t>(StaticMesh::ShaderType::GroundDisc) + 1,
+			              "shaderInformations と StaticMesh::ShaderType の数を合わせること");
 		}
 
 
@@ -244,6 +249,7 @@ namespace aq
 
 			item.castShadow    = castShadow_;
 			item.receiveShadow = receiveShadow_;
+			item.translucent   = translucent_;
 
 			// カリング用ローカル AABB。MeshResource 経由ならリソースが持つ AABB を使う。
 			// 生バッファ初期化 (InitializeShared / InitializeDynamic 等) では meshResource_ が

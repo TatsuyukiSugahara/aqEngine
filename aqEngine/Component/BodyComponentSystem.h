@@ -41,6 +41,11 @@ namespace aq
 			float pbrMetallic_  = 0.0f;
 			float pbrRoughness_ = 0.5f;
 
+			/** 地面の円モード (SetGroundDisc。設計書/地面の円(GroundDisc)設計.md) */
+			bool  useGroundDisc_ = false;
+			float discFill_      = 1.0f;
+			float discRingWidth_ = 0.08f;
+
 
 		public:
 			BoxStaticMeshComponent();
@@ -57,6 +62,17 @@ namespace aq
 			 * @param roughness [0,1] 0=鏡面, 1=粗面
 			 */
 			void SetPBRMaterial(float metallic, float roughness);
+
+			/**
+			 * 地面に敷く半透明の円 (StaticMesh::ShaderType::GroundDisc) で描くようにする。
+			 * 初期化前 (最初の Update より前) に呼んだときだけ効く。SetPBRMaterial と両方呼んだらこちらを優先する。
+			 * 板にするには scale = (直径, 0.02, 直径) とし、下端を床から 0.02〜0.05 離して置く。
+			 * 色と不透明度は SetColor (a が不透明度)。
+			 */
+			void SetGroundDisc();
+
+			/** 円の塗りの広がり fill [0,1] と輪郭の太さ ringWidth (半径に対する割合)。初期化前に呼んでもよい */
+			void SetDiscParams(float fill, float ringWidth);
 
 			/** PBR モードか */
 			inline bool IsPBR() const { return usePBR_; }

@@ -22,6 +22,22 @@ namespace aq
 		};
 
 
+		/** 深度モード (ReadWrite / ReadOnly / Disabled) を切り替える。半透明を深度 ReadOnly で描くのに使う */
+		class SetDepthModeCommand : public IRenderCommand
+		{
+		public:
+			explicit SetDepthModeCommand(graphics::DepthMode mode) : mode_(mode) {}
+
+			void Execute(graphics::RenderContext& ctx, FrameContext&) const override
+			{
+				ctx.OMSetDepthMode(mode_);
+			}
+
+		private:
+			graphics::DepthMode mode_;
+		};
+
+
 		class SetScissorRectCommand : public IRenderCommand
 		{
 		public:

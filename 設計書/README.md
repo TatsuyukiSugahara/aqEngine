@@ -61,6 +61,7 @@ aqEngine の概要設計、バックエンド詳細、データ仕様、移植�
 | --- | --- |
 | [FBX・ParticleSystem導入設計](FBX・ParticleSystem導入設計.md) | ufbx、Unityエクスポータ、CPU simulation、描画実装 |
 | [.particleフォーマット仕様 v1](particleフォーマット仕様v1.md) | Unityから受け渡す独自JSON形式の正本 |
+| [地面の円(GroundDisc)設計](地面の円(GroundDisc)設計.md) | 平らな床に敷く半透明の円(攻撃予測円など)。`BoxStaticMeshComponent::SetGroundDisc`・ForwardPass の描画順 |
 
 ## UI
 

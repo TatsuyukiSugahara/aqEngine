@@ -30,6 +30,7 @@ namespace aq
 				InstancedSimple,   // InstancedSimple.fx (フォワード・per-instance ワールド行列・単色)
 				InstancedTextured, // InstancedModelTex.fx (per-instance ワールド行列・アルベドテクスチャ+簡易ライト)
 				InstancedGrass,    // InstancedGrass.fx (per-instance ワールド行列・風揺れ+縦グラデーション)
+				GroundDisc,        // GroundDisc.fx (地面に敷く半透明の円。forward・params[0]=色/不透明度, params[1]=(fill, ringWidth))
 			};
 
 		private:
@@ -56,6 +57,7 @@ namespace aq
 			ShaderType        shaderType_    = ShaderType::NormalModel;
 			bool              castShadow_    = false;
 			bool              receiveShadow_ = false;
+			bool              translucent_   = false;   // forward の半透明描画 (SetForwardTranslucent)
 
 			/** 明示ローカル AABB (meshResource_ を持たない生バッファ初期化メッシュ用) */
 			math::AABB        localBounds_;
@@ -114,6 +116,8 @@ namespace aq
 			float& TranslucentRef()   { return pbrMaterialCB_.dither; }
 
 			void SetCastShadow(bool v)    { castShadow_ = v; }
+			/** forward の半透明として描く (RenderItem::translucent。不透明のあと奥→手前で AlphaBlend)。アルファはシェーダの params で持つ */
+			void SetForwardTranslucent(bool v) { translucent_ = v; }
 			void SetReceiveShadow(bool v) { receiveShadow_ = v; SetMaterialFlag(MatFlag_ReceiveShadow, v); }
 			// 投影デカールを受けるか（既定 true）。false で GBuffer に非対象マーカーを書く。
 			void SetReceivesDecal(bool v) { SetMaterialFlag(MatFlag_NoDecal, !v); }

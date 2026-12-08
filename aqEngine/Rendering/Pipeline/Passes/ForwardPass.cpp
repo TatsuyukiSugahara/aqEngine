@@ -83,19 +83,24 @@ namespace aq
 				}
 				outList.Enqueue<DrawItemCommand>(item, frame.camera);
 			}
+			// 床・壁などの instanced は不透明なので、半透明より先に描く
+			// (半透明の板が深度を書いたあとに描くと、板の下の床が深度テストで消える)。
+			for (const InstancedRenderItem& item : frame.instancedItems) {
+				outList.Enqueue<InstancedDrawItemCommand>(item, frame.camera);
+			}
+
 			if (hasTranslucent) {
 				outList.Enqueue<SetBlendModeCommand>(graphics::BlendMode::AlphaBlend);
+				// 半透明どうしが深度で欠けないよう、描く間は深度を読むだけにする (パーティクルと同じ作法)。
+				outList.Enqueue<SetDepthModeCommand>(graphics::DepthMode::ReadOnly);
 				// 半透明は奥→手前の順(収集順のままだと重なったときに合成順が崩れる)。
 				std::vector<uint32_t> order;
 				SortTranslucentBackToFront(frame.forwardItems, frame.camera.viewMatrix, order);
 				for (const uint32_t index : order) {
 					outList.Enqueue<DrawItemCommand>(frame.forwardItems[index], frame.camera);
 				}
+				outList.Enqueue<SetDepthModeCommand>(graphics::DepthMode::ReadWrite);
 				outList.Enqueue<SetBlendModeCommand>(graphics::BlendMode::Opaque);
-			}
-
-			for (const InstancedRenderItem& item : frame.instancedItems) {
-				outList.Enqueue<InstancedDrawItemCommand>(item, frame.camera);
 			}
 		}
 	}
