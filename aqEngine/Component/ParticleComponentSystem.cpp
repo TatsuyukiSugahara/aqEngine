@@ -208,11 +208,16 @@ namespace aq
 
 			/** エミッタ 1 本を dt 秒進める。emission → spawn → integrate の順。 */
 			void StepEmitter(ParticleEmitterRuntime& rt, const EmitterData& e,
-			                 float dt, const Vector3& origin, bool playing)
+			                 float dt, const Vector3& origin, const DirectX::XMMATRIX& worldRot, bool playing)
 			{
+				// 停止中は生存粒子の更新も新規放出も行わない (SetPlaying(false) の契約。描画は残る)。
+				if (!playing) return;
+
 				const float* lut  = e.curveLutPool.empty() ? nullptr : e.curveLutPool.data();
 				const bool   world = (e.simulationSpace == SimulationSpace::World);
-				const DirectX::XMMATRIX emitterRot = EmitterRotation(e);
+				// エミッタの向き = アセットの localRotationEuler の外側に、エンティティのワールド回転を掛ける。
+				// 回転が単位ならアセットの向きのまま。Local 空間の粒子は放出時の向きで固定される(あとから回しても付いて来ない)。
+				const DirectX::XMMATRIX emitterRot = DirectX::XMMatrixMultiply(EmitterRotation(e), worldRot);
 
 				if (playing) {
 					rt.playbackTime += dt;
@@ -389,16 +394,18 @@ namespace aq
 		}
 
 
-		void ParticleEmitterComponent::Simulate(float dt, const aq::math::Vector3& worldOrigin)
+		void ParticleEmitterComponent::Simulate(float dt, const aq::math::Vector3& worldOrigin,
+		                                        const aq::math::Quaternion& worldRotation)
 		{
 			lastWorldOrigin_ = worldOrigin;
 			if (state_ != State::Ready) {
 				EnsureRuntimes();
 				if (state_ != State::Ready) return;
 			}
+			const DirectX::XMMATRIX worldRot = DirectX::XMMatrixRotationQuaternion(DirectX::XMLoadFloat4(&worldRotation.vector));
 			const std::vector<EmitterData>& emitters = asset_->GetEmitters();
 			for (size_t i = 0; i < emitters.size() && i < runtimes_.size(); ++i)
-				StepEmitter(runtimes_[i], emitters[i], dt, worldOrigin, playing_);
+				StepEmitter(runtimes_[i], emitters[i], dt, worldOrigin, worldRot, playing_);
 		}
 
 
@@ -782,7 +789,7 @@ namespace aq
 				            ParticleEmitterComponent*        emitter,
 				            HierarchicalTransformComponent*  htc)
 				{
-					emitter->Simulate(deltaTime, htc->transform.position);
+					emitter->Simulate(deltaTime, htc->transform.position, htc->transform.rotation);
 				});
 		}
 
