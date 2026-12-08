@@ -129,7 +129,7 @@ namespace aq
 			/** 粒子 1 個を生成してプール末尾へ積む。容量超過なら何もしない。 */
 			void Spawn(ParticleEmitterRuntime& rt, const EmitterData& e,
 			           float normT, const Vector3& origin, bool world,
-			           const DirectX::XMMATRIX& emitterRot)
+			           const DirectX::XMMATRIX& emitterRot, const DirectX::XMMATRIX& worldRot)
 			{
 				if (rt.aliveCount >= rt.position.size()) return;
 
@@ -184,7 +184,8 @@ namespace aq
 				//  ワールドでは別方向になる。gravity はワールド軸なので回転はここで済ませる)
 				Vector3 lpos, ldir;
 				SampleShape(e.shape, s, lpos, ldir);
-				lpos = RotateVec(emitterRot, lpos) + e.localPosition;
+				// localPosition もエンティティのワールド回転で回す(向きを変えても、ルートからの位置関係が保たれる)
+				lpos = RotateVec(emitterRot, lpos) + RotateVec(worldRot, e.localPosition);
 				ldir = RotateVec(emitterRot, ldir);
 				rt.velocity[i] = ldir * speed;
 				rt.position[i] = world ? (origin + lpos) : lpos;
@@ -297,7 +298,7 @@ namespace aq
 							rt.emitAccumulator += rate * dt;
 							while (rt.emitAccumulator >= 1.0f) {
 								rt.emitAccumulator -= 1.0f;
-								Spawn(rt, e, normT, origin, world, emitterRot);
+								Spawn(rt, e, normT, origin, world, emitterRot, worldRot);
 							}
 						}
 					}
@@ -317,7 +318,7 @@ namespace aq
 								if (RandomUnit(bseed, 777u) <= b.probability) {
 									const float cnt = b.count.Evaluate(lut, normT, RandomUnit(bseed, RandomItem::BurstCount));
 									const int n = static_cast<int>(cnt + 0.5f);
-									for (int k = 0; k < n; ++k) Spawn(rt, e, normT, origin, world, emitterRot);
+									for (int k = 0; k < n; ++k) Spawn(rt, e, normT, origin, world, emitterRot, worldRot);
 								}
 							}
 						}
