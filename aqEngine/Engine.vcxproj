@@ -593,6 +593,7 @@
     <ClInclude Include="ECS\ComponentArray.h" />
     <ClInclude Include="ECS\ECS.h" />
     <ClInclude Include="ECS\Entity.h" />
+    <ClInclude Include="ECS\GroupMask.h" />
     <ClInclude Include="ECS\EntityContext.h" />
     <ClInclude Include="ECS\EntityManager.h" />
     <ClInclude Include="ECS\EntityView.h" />

@@ -854,7 +854,7 @@ namespace aq
 
 			// SimpleBox は forward-only（G-Buffer パスなし）。PBR モードの箱は G-Buffer へ
 			// (StaticMeshComponent の PBRLit と同じく、gbufferPS がない間はスキップ)
-			aq::ecs::Foreach<BoxStaticMeshComponent>([&frame, &isVisible](const aq::ecs::Entity&, BoxStaticMeshComponent* comp)
+			aq::ecs::ForeachVisible<BoxStaticMeshComponent>([&frame, &isVisible](const aq::ecs::Entity&, BoxStaticMeshComponent* comp)
 				{
 					if (!comp->IsCompleted() || !comp->IsVisible()) return;
 					aq::rendering::RenderItem item;
@@ -879,7 +879,7 @@ namespace aq
 			{
 				instanceGatherDone_ = true;
 
-				aq::ecs::Foreach<HierarchicalTransformComponent, InstancedStaticMeshComponent, InstancedPointListComponent>(
+				aq::ecs::ForeachVisible<HierarchicalTransformComponent, InstancedStaticMeshComponent, InstancedPointListComponent>(
 					[&frustum, cullEnabled, camPos](const aq::ecs::Entity&, HierarchicalTransformComponent* hierarchicalTransformComponent,
 					   InstancedStaticMeshComponent* meshComponent, InstancedPointListComponent* pointList)
 					{
@@ -965,7 +965,7 @@ namespace aq
 			aq::graphics::InstancedStaticMesh::CollectRenderItems(frame.instancedItems, aq::Engine::GetTotalTime());
 
 			// ShaderType で deferred / forward を振り分け
-			aq::ecs::Foreach<StaticMeshComponent>([&frame, &isVisible, &accumClusters](const aq::ecs::Entity&, StaticMeshComponent* comp)
+			aq::ecs::ForeachVisible<StaticMeshComponent>([&frame, &isVisible, &accumClusters](const aq::ecs::Entity&, StaticMeshComponent* comp)
 				{
 					if (!comp->IsCompleted()) return;
 					aq::rendering::RenderItem item;
@@ -997,7 +997,7 @@ namespace aq
 				});
 
 			// Terrain は deferred（ステージオブジェクトのため G-Buffer に書き込む）
-			aq::ecs::Foreach<TerrainComponent>([&frame, &isVisible](const aq::ecs::Entity&, TerrainComponent* comp)
+			aq::ecs::ForeachVisible<TerrainComponent>([&frame, &isVisible](const aq::ecs::Entity&, TerrainComponent* comp)
 				{
 					if (!comp->IsCompleted()) return;
 					aq::rendering::RenderItem item;
@@ -1009,7 +1009,7 @@ namespace aq
 				});
 
 			// SkeletalMesh: PBR は gbufferPS がない間スキップ、それ以外は gbufferPS 有無で振り分け
-			aq::ecs::Foreach<SkeletalMeshComponent>([&frame, &isVisible, &accumClusters](const aq::ecs::Entity&, SkeletalMeshComponent* comp)
+			aq::ecs::ForeachVisible<SkeletalMeshComponent>([&frame, &isVisible, &accumClusters](const aq::ecs::Entity&, SkeletalMeshComponent* comp)
 				{
 					if (!comp->IsCompleted() || !comp->IsVisible()) return;
 					aq::rendering::RenderItem item;
@@ -1029,7 +1029,7 @@ namespace aq
 
 			// 海描画アイテム収集
 			const float totalTime = aq::Engine::GetTotalTime();
-			aq::ecs::Foreach<OceanComponent>([&frame, totalTime, &frustum, cullEnabled](const aq::ecs::Entity&, OceanComponent* comp)
+			aq::ecs::ForeachVisible<OceanComponent>([&frame, totalTime, &frustum, cullEnabled](const aq::ecs::Entity&, OceanComponent* comp)
 				{
 					if (!comp->IsCompleted()) return;
 					aq::rendering::OceanRenderItem item;
@@ -1061,7 +1061,7 @@ namespace aq
 				});
 
 			// 投影デカール収集 (ワールド変換を使って GBuffer へ投影)
-			aq::ecs::Foreach<HierarchicalTransformComponent, DecalComponent>(
+			aq::ecs::ForeachVisible<HierarchicalTransformComponent, DecalComponent>(
 				[&frame](const aq::ecs::Entity&, HierarchicalTransformComponent* hierarchicalTransformComponent, DecalComponent* decalComponent)
 				{
 					if (!decalComponent->IsReady()) return;
@@ -1080,7 +1080,7 @@ namespace aq
 				const math::Vector3 camUp     (invView._21, invView._22, invView._23);
 				const math::Vector3 camForward(invView._31, invView._32, invView._33);
 				const math::Vector3 camPos    (invView._41, invView._42, invView._43);
-				aq::ecs::Foreach<ParticleEmitterComponent>(
+				aq::ecs::ForeachVisible<ParticleEmitterComponent>(
 					[&frame, &camRight, &camUp, &camForward, &camPos](const aq::ecs::Entity&, ParticleEmitterComponent* emitter)
 					{
 						emitter->FillParticleItems(frame.particleItems, camRight, camUp, camForward, camPos);

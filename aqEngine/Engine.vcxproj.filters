@@ -1093,6 +1093,9 @@
     <ClInclude Include="ECS\Entity.h">
       <Filter>ECS</Filter>
     </ClInclude>
+    <ClInclude Include="ECS\GroupMask.h">
+      <Filter>ECS</Filter>
+    </ClInclude>
     <ClInclude Include="ECS\EntityContext.h">
       <Filter>ECS</Filter>
     </ClInclude>

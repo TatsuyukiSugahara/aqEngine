@@ -7,6 +7,7 @@
 #include <typeindex>
 #include <algorithm>
 #include "Core/RunMode.h"
+#include "GroupMask.h"
 
 
 namespace aq
@@ -28,6 +29,12 @@ namespace aq
 			 * 含まないモードでは SystemManager::Update が実行しない。
 			 */
 			virtual RunModeMask GetRunModes() const { return RunModeMask::Play; }
+
+			/**
+			 * この System のグループビット(既定 0)。停止マスクに当たるフレームは SystemManager::Update が Update を呼ばない。
+			 * 時限(ヒットストップ)でも止まる。描画停止マスクは効かない(設計書/ECSグループ制御設計.md §5.1)。
+			 */
+			virtual GroupMask GetGroupBits() const { return 0; }
 #ifdef AQ_DEBUG_IMGUI
 			virtual void        DebugRenderMenu()               {}
 			virtual void        DebugRender()                   {}
@@ -98,8 +105,9 @@ namespace aq
 			/**
 			 * System更新(依存関係を考慮して並列実行)。FinalizeRegistration 済みであること。
 			 * GetRunModes() に mode を含まない System は実行しない(wave の順序は変えない)。
+			 * (GetGroupBits() & pausedMask) != 0 の System も実行しない(pausedMask の既定 0 は何も止めない)。
 			 */
-			void Update(RunMode mode);
+			void Update(RunMode mode, GroupMask pausedMask = 0);
 
 #ifdef AQ_DEBUG_IMGUI
 			/** グループなし System のメニュー + グループごとの MenuItem を描画 */

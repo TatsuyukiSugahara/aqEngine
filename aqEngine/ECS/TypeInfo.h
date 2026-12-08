@@ -1,4 +1,6 @@
 ﻿#pragma once
+#include "GroupMask.h"
+#include <concepts>
 #include <type_traits>
 #include <utility>
 #include <string_view>
@@ -70,11 +72,15 @@ namespace aq
 			DestructorFn destructor_;
 			MoveFn mover_;
 			ConstructFn constructor_;
+			GroupMask groupBits_ = 0;       // このコンポーネントを走査する System にだけ効くビット
+			GroupMask entityGroupBits_ = 0; // このコンポーネントを持つエンティティに自動で付くビット
 
 
 		private:
-			constexpr explicit TypeInfo(const size_t typeHash, const size_t size, const size_t align, DestructorFn destructor, MoveFn mover, ConstructFn constructor)
-				: typeHash_(typeHash), size_(size), align_(align), destructor_(destructor), mover_(mover), constructor_(constructor) {}
+			constexpr explicit TypeInfo(const size_t typeHash, const size_t size, const size_t align, DestructorFn destructor, MoveFn mover, ConstructFn constructor,
+				const GroupMask groupBits = 0, const GroupMask entityGroupBits = 0)
+				: typeHash_(typeHash), size_(size), align_(align), destructor_(destructor), mover_(mover), constructor_(constructor)
+				, groupBits_(groupBits), entityGroupBits_(entityGroupBits) {}
 
 
 		public:
@@ -124,6 +130,18 @@ namespace aq
 				if (constructor_) constructor_(p);
 			}
 
+			/** このコンポーネントを走査する System にだけ効くグループビット(宣言が無ければ 0) */
+			[[nodiscard]] constexpr GroupMask GetGroupBits() const
+			{
+				return groupBits_;
+			}
+
+			/** このコンポーネントを持つエンティティに自動で付くグループビット(宣言が無ければ 0) */
+			[[nodiscard]] constexpr GroupMask GetEntityGroupBits() const
+			{
+				return entityGroupBits_;
+			}
+
 			[[nodiscard]] constexpr size_t GetAlign() const
 			{
 				return align_;
@@ -150,7 +168,9 @@ namespace aq
 					alignof(T),
 					std::is_trivially_destructible_v<T> ? nullptr : &DestroyImpl<T>,
 					std::is_trivially_copyable_v<T>     ? nullptr : &MoveImpl<T>,
-					&ConstructImpl<T>   // 構築は常に必須（Chunk は生メモリ、trivial 型も構築して未初期化を防ぐ）
+					&ConstructImpl<T>,  // 構築は常に必須（Chunk は生メモリ、trivial 型も構築して未初期化を防ぐ）
+					DeclaredGroupBits<T>(),
+					DeclaredEntityGroupBits<T>()
 				);
 			}
 
@@ -160,6 +180,22 @@ namespace aq
 			}
 
 		private:
+			/** コンポーネントの static constexpr GroupBits 宣言(無ければ 0) */
+			template <typename T>
+			static constexpr GroupMask DeclaredGroupBits()
+			{
+				if constexpr (requires { { T::GroupBits } -> std::convertible_to<GroupMask>; }) return T::GroupBits;
+				else return 0;
+			}
+
+			/** コンポーネントの static constexpr EntityGroupBits 宣言(無ければ 0) */
+			template <typename T>
+			static constexpr GroupMask DeclaredEntityGroupBits()
+			{
+				if constexpr (requires { { T::EntityGroupBits } -> std::convertible_to<GroupMask>; }) return T::EntityGroupBits;
+				else return 0;
+			}
+
 			template <typename T>
 			static void DestroyImpl(void* p) { static_cast<T*>(p)->~T(); }
 

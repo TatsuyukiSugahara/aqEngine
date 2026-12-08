@@ -11,7 +11,7 @@ namespace aq
 {
 	namespace ecs
 	{
-		void SystemManager::Update(RunMode mode)
+		void SystemManager::Update(RunMode mode, GroupMask pausedMask)
 		{
 			if (registrationState_ != RegistrationState::Finalized) {
 				// 毎フレーム呼ばれるので、ログは最初の 1 回だけにする
@@ -37,6 +37,7 @@ namespace aq
 					if (systemEntries_[idx].level != wave) continue;
 					SystemBase* system = systemEntries_[idx].system.get();
 					if (!Contains(system->GetRunModes(), mode)) continue;
+					if ((system->GetGroupBits() & pausedMask) != 0) continue; // グループの停止
 					// displayName は systemEntries_ が保持し続けるため const char* の寿命は安全
 					const char* name = systemEntries_[idx].displayName.c_str();
 					waveFutures.push_back(

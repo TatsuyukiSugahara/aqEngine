@@ -31,6 +31,34 @@ namespace aq
 			template <typename Func>
 			void ForEach(Func&& func) const;
 
+			/**
+			 * 止まっているものを飛ばす走査(止めたい System が使う。ForEach は変えない)。
+			 * 型: OR(Components の GroupBits) が停止マスクに当たれば走査ごと飛ばす。
+			 * Chunk: entityGroupBits が当たれば Chunk ごと飛ばす。行: 個別のビットが当たる、または時限で止まっていれば飛ばす。
+			 */
+			template <typename Func>
+			void ForEachActive(Func&& func) const;
+
+			/**
+			 * 描画停止(SetHiddenMask)に当たるものを飛ばす走査(描画の収集が使う)。判定は型・Chunk・行とも ForEachActive と同じ形。
+			 * 時限(ヒットストップ)では隠れない。
+			 */
+			template <typename Func>
+			void ForEachVisible(Func&& func) const;
+
+		private:
+			/** ForEach の共通実装。mask は飛ばすビット、useFreeze は時限の停止も見るか */
+			template <typename Func>
+			void ForEachFiltered(Func&& func, uint32_t mask, bool useFreeze) const;
+
+		public:
+
+			/** Components の GroupBits の OR(定数) */
+			static constexpr GroupMask TypeGroupBits()
+			{
+				return (GroupMask(0) | ... | TypeInfo::Create<Components>().GetGroupBits());
+			}
+
 		private:
 			EntityManager* manager_;
 		};
