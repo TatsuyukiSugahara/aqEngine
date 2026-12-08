@@ -66,6 +66,7 @@ namespace aq
 			void RequestFreezeGroups(GroupMask mask, float seconds)        { entityManager_.RequestFreezeGroups(mask, seconds); }
 			void RequestFreezeEntity(const EntityHandle& handle, float seconds) { entityManager_.RequestFreezeEntity(handle, seconds); }
 			bool IsFrozen(EntityID id) const                               { return entityManager_.IsFrozen(id); }
+			bool IsFrozen(const EntityHandle& handle) const                { return entityManager_.IsFrozen(handle); }
 
 			/**
 			 * 積まれた遅延コマンド (RequestDestroyEntity 等) を即時フラッシュする。

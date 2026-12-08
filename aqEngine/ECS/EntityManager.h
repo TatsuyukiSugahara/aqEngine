@@ -267,6 +267,12 @@ namespace aq
 				return id < static_cast<EntityID>(slots_.size()) && slots_[id].freezeRemaining > 0.0f;
 			}
 
+			/** 時限で止まっているか(ハンドル版。世代も確かめるので、破棄・再利用されたスロットを取り違えない。無効なハンドルは false) */
+			bool IsFrozen(const EntityHandle& handle) const
+			{
+				return IsValid(handle) && IsFrozen(handle.id);
+			}
+
 			/**
 			 * フレームの先頭で呼ぶ(EntityContext::Update)。時限を dt 秒ぶん減らして切れたものを外し、
 			 * このフレームの停止マスクを確定する。

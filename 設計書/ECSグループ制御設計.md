@@ -132,6 +132,7 @@ namespace app::group
 | `void RequestFreezeGroups(uint32_t mask, float seconds)` | 指定のビットを持つエンティティを `seconds` 秒止める(ヒットストップ) | どのスレッドからでもよい(遅延コマンド。反映は次のフレームから) |
 | `void RequestFreezeEntity(const EntityHandle&, float seconds)` | 1 体だけを `seconds` 秒止める | 同上 |
 | `bool IsFrozen(EntityID) const` | 判定(§3) | 走査の中 |
+| `bool IsFrozen(const EntityHandle&) const` | 同じ判定のハンドル版。世代も確かめる(破棄・再利用されたスロットを取り違えない。無効なハンドルは false)。アプリはこちらを使う | 走査の中・System |
 
 - `GroupMask` は `using GroupMask = uint32_t;`(E-01)。
 - **止まる条件**(走査 `ForeachActive<Cs...>` の 1 行ごと): `((個別のビット | Chunk の entityGroupBits | OR(Cs の GroupBits)) & 有効な停止マスク) != 0`、

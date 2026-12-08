@@ -152,6 +152,7 @@ int main()
 	e1.RequestFreeze(0.02f);
 	ctx.UpdateWithDeltaTime(0.0f);               // 反映(遅延コマンドを Flush)
 	CHECK(ctx.IsFrozen(e1.GetID()));
+	CHECK(ctx.IsFrozen(e1.GetHandle()));         // ハンドル版も同じ
 	ctx.UpdateWithDeltaTime(0.03f);
 	CHECK(CountActive<EnemyComponent>() == 1);
 	ctx.UpdateWithDeltaTime(0.08f);              // 合計 0.11 > 0.10
@@ -197,6 +198,7 @@ int main()
 	ctx.UpdateWithDeltaTime(0.0f);
 	Entity e4 = ctx.CreateEntity<PlainComponent>();
 	CHECK(e4.GetID() == oldHandle.id);           // スロットを再利用した
+	CHECK(!ctx.IsFrozen(oldHandle));             // 古いハンドルは世代が違うので false
 	CHECK(e4.GetGroupBits() == 0);
 	CHECK(!ctx.IsFrozen(e4.GetID()));
 	ctx.RequestFreezeEntity(oldHandle, 1.0f);    // 古いハンドルには効かない
