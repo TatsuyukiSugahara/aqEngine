@@ -19,6 +19,7 @@ namespace aq
 			MatFlag_ReceiveShadow = 1u << 3,
 			MatFlag_HasSplatMap   = 1u << 4,  // t0=splatmap, t1-t3=layers
 			MatFlag_NoDecal       = 1u << 5,  // セットでデカール非対象 (既定 0 = 受ける)
+			MatFlag_OccluderFade  = 1u << 6,  // 注目点とカメラの間にあるとき透かす (遮る物の透過設計.md)
 			MatFlag_User0         = 1u << 16,
 		};
 
@@ -31,6 +32,7 @@ namespace aq
 			PBRFlag_ReceiveShadow        = 1u << 3,
 			PBRFlag_HasSplatMap          = 1u << 4,  // Terrain 専用
 			PBRFlag_NoDecal              = 1u << 5,  // セットでデカール非対象 (既定 0 = 受ける)
+			PBRFlag_OccluderFade         = 1u << 6,  // 注目点とカメラの間にあるとき透かす (遮る物の透過設計.md)
 		};
 
 		// GPU レイアウト: HLSL LightingCB の各構造体と完全一致させる
@@ -68,7 +70,19 @@ namespace aq
 			PointLight       pointLights[MaxPointLights];
 			uint32_t         pointLightCount       = 0;
 			math::Vector3    cameraPosition        = {};
+			/** 遮る物の透過の注目点 (xyz = ワールド位置、w = 半径 [m])。遮る物の透過設計.md */
+			math::Vector4    occluderFocus         = { 0.0f, 0.0f, 0.0f, 1.0f };
+			/** 遮る物の透過の値 (x = 有効なら 1、y = minOpacity、z = edgeSoftness [m]、w = focusMargin [m]) */
+			math::Vector4    occluderParams        = { 0.0f, 0.25f, 0.4f, 0.6f };
 		};
+
+		// float3 の cameraPosition が 16B 境界(432B)で終わるので、続く float4 は HLSL と同じ位置に置かれる
+		static_assert(offsetof(LightingData, occluderFocus) == 432,
+		              "LightingData layout mismatch: occluderFocus must be at offset 432");
+		static_assert(offsetof(LightingData, occluderParams) == 448,
+		              "LightingData layout mismatch: occluderParams must be at offset 448");
+		static_assert(sizeof(LightingData) == 464,
+		              "LightingData size mismatch with HLSL LightingCB");
 
 		// sizeof が HLSL MaterialCB と一致している必要がある
 		struct MaterialCBData

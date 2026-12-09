@@ -5,6 +5,13 @@ namespace aq
 {
 	namespace graphics
 	{
+		namespace
+		{
+			static constexpr float OCCLUDER_MIN_RADIUS        = 0.05f;
+			static constexpr float OCCLUDER_MIN_EDGE_SOFTNESS = 0.01f;
+		}
+
+
 		LightManager* LightManager::sInstance_ = nullptr;
 
 
@@ -82,6 +89,42 @@ namespace aq
 			pl.range     = range;
 			if (index >= data_.pointLightCount)
 				data_.pointLightCount = index + 1;
+		}
+
+
+		void LightManager::SetOccluderFocus(const math::Vector3& focus, float radius)
+		{
+			if (!(radius >= OCCLUDER_MIN_RADIUS))   // NaN も丸める
+			{
+				aq::StartupMarkf("[LightManager] SetOccluderFocus: 半径 %f を %f に丸めました", radius, OCCLUDER_MIN_RADIUS);
+				radius = OCCLUDER_MIN_RADIUS;
+			}
+			data_.occluderFocus     = math::Vector4(focus.x, focus.y, focus.z, radius);
+			data_.occluderParams.x  = 1.0f;
+		}
+
+
+		void LightManager::SetOccluderParams(float minOpacity, float edgeSoftness, float focusMargin)
+		{
+			if (!(minOpacity >= 0.0f && minOpacity <= 1.0f))
+			{
+				const float clamped = (minOpacity > 1.0f) ? 1.0f : 0.0f;
+				aq::StartupMarkf("[LightManager] SetOccluderParams: minOpacity %f を %f に丸めました", minOpacity, clamped);
+				minOpacity = clamped;
+			}
+			if (!(edgeSoftness >= OCCLUDER_MIN_EDGE_SOFTNESS))
+			{
+				aq::StartupMarkf("[LightManager] SetOccluderParams: edgeSoftness %f を %f に丸めました", edgeSoftness, OCCLUDER_MIN_EDGE_SOFTNESS);
+				edgeSoftness = OCCLUDER_MIN_EDGE_SOFTNESS;
+			}
+			if (!(focusMargin >= 0.0f))
+			{
+				aq::StartupMarkf("[LightManager] SetOccluderParams: focusMargin %f を 0 に丸めました", focusMargin);
+				focusMargin = 0.0f;
+			}
+			data_.occluderParams.y = minOpacity;
+			data_.occluderParams.z = edgeSoftness;
+			data_.occluderParams.w = focusMargin;
 		}
 	}
 }

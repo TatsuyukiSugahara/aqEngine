@@ -1,4 +1,5 @@
 #include "PBRMaterialCB.h"
+#include "OccluderFade.h"
 
 // Static mesh 用 PBR G-Buffer パス（MRT 書き込み）。
 // GBuffer レイアウト:
@@ -80,7 +81,8 @@ float3 TBNToWorld(float3 tN, float3 T, float3 B, float3 N)
 PSOutput PSMain(PSInput input)
 {
     // 擬似半透明: dither<1.0 のピクセルをスクリーンスペース ディザで discard
-    PBR_DitherClip(input.svPos.xy);
+    // 遮る物の透過(PBR_OCCLUDER_FADE の材質のみ。遮る物の透過設計.md)も同じ clip でまとめる
+    PBR_OccluderFadeClip(input.svPos.xy, input.worldPos);
 
     float3 baseColor = baseColorTex.Sample(samp, input.uv).rgb;
 

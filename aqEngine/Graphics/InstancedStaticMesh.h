@@ -155,8 +155,7 @@ namespace aq
 
 			/**
 			 * 材質のフラグを立てる / 外す(既定は ReceiveShadow だけ立てる)。
-			 * 立てられるのは ReceiveShadow と NoDecal だけ。それ以外はログを出して無視する。
-			 * TODO(O0): 遮る物の透過設計.md の OccluderFade をここで立てられるようにする。
+			 * 立てられるのは ReceiveShadow・NoDecal・OccluderFade だけ。それ以外はログを出して無視する。
 			 */
 			void SetMaterialFlag(const PBRMaterialFlags flag, const bool enable);
 

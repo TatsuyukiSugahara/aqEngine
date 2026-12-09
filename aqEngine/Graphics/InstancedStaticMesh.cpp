@@ -53,8 +53,7 @@ namespace aq
 			static constexpr float DEFAULT_PBR_SPECULAR  = 0.5f;
 
 			// SetMaterialFlag で立てられるフラグ。
-			// TODO(O0): 遮る物の透過設計.md の OccluderFade を足す
-			static constexpr uint32_t ALLOWED_PBR_FLAGS = PBRFlag_ReceiveShadow | PBRFlag_NoDecal;
+			static constexpr uint32_t ALLOWED_PBR_FLAGS = PBRFlag_ReceiveShadow | PBRFlag_NoDecal | PBRFlag_OccluderFade;
 
 
 			std::shared_ptr<ISamplerState> CreateWrapSampler()

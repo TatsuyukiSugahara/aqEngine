@@ -176,6 +176,7 @@ namespace aq
 						staticMesh_.SetMetallic(pbrMetallic_);
 						staticMesh_.SetRoughness(pbrRoughness_);
 						ApplyPBRBaseColor();
+						staticMesh_.SetMaterialFlag(aq::graphics::MatFlag_OccluderFade, occluderFade_);
 					}
 					// 共有箱は ±0.5 の単位キューブ。MeshResource 経由ではないので明示指定する
 					// (これでフラスタムカリングの対象になる)。
@@ -227,6 +228,17 @@ namespace aq
 			usePBR_       = true;
 			pbrMetallic_  = metallic;
 			pbrRoughness_ = roughness;
+		}
+
+
+		void BoxStaticMeshComponent::SetOccluderFade(const bool enable)
+		{
+			occluderFade_ = enable;
+			// 初期化前は保持のみ。Update の初期化完了時にまとめて反映する。
+			if (componentState_ == ComponentState::Completed && usePBR_)
+			{
+				staticMesh_.SetMaterialFlag(aq::graphics::MatFlag_OccluderFade, occluderFade_);
+			}
 		}
 
 

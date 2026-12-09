@@ -1,3 +1,6 @@
+#ifndef AQ_PBR_MATERIAL_CB_H
+#define AQ_PBR_MATERIAL_CB_H
+
 // PBR 専用マテリアル CB。MaterialCB.h と排他（同一 register b2 を使用）。
 // forward シェーダーは MaterialCB.h を include すること。
 #include "MaterialDef.h"
@@ -9,6 +12,7 @@
 #define PBR_RECEIVE_SHADOW         (1u << 3)
 #define PBR_HAS_SPLATMAP           (1u << 4)  // Terrain 専用
 #define PBR_NO_DECAL               (1u << 5)  // セットでデカール非対象 (既定 0 = 受ける)
+#define PBR_OCCLUDER_FADE          (1u << 6)  // 注目点とカメラの間にあるとき透かす (OccluderFade.h)
 
 cbuffer PBRMaterialCB : register(b2)
 {
@@ -44,11 +48,9 @@ float PBR_EncodePixelTag()
 // 確率的に discard し擬似半透明を表現する（4x4 Bayer スクリーンスペース ディザ）。
 // svPos には SV_POSITION.xy（ピクセル座標）を渡すこと。
 // dither>=1.0 で全ピクセル残し、dither<=0.0 で全ピクセル破棄。
-void PBR_DitherClip(float2 svPos)
+// 4x4 Bayer の閾値 [0,1] を返す。svPos には SV_POSITION.xy を渡すこと。
+float PBR_DitherThreshold(float2 svPos)
 {
-    if (dither >= 1.0)
-        return;
-
     const float thresholds[16] = {
          0.5 / 16.0,  8.5 / 16.0,  2.5 / 16.0, 10.5 / 16.0,
         12.5 / 16.0,  4.5 / 16.0, 14.5 / 16.0,  6.5 / 16.0,
@@ -58,5 +60,15 @@ void PBR_DitherClip(float2 svPos)
 
     uint ix = ((uint)svPos.x) & 3u;
     uint iy = ((uint)svPos.y) & 3u;
-    clip(dither - thresholds[iy * 4u + ix]);
+    return thresholds[iy * 4u + ix];
 }
+
+void PBR_DitherClip(float2 svPos)
+{
+    if (dither >= 1.0)
+        return;
+
+    clip(dither - PBR_DitherThreshold(svPos));
+}
+
+#endif // AQ_PBR_MATERIAL_CB_H

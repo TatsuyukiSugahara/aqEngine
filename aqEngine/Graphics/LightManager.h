@@ -70,6 +70,19 @@ namespace aq
 			/** RenderFrame へコピーする直前に Render() から呼ぶ */
 			void SetCameraPosition(const math::Vector3& pos) { data_.cameraPosition = pos; }
 
+			// ---- 遮る物の透過(遮る物の透過設計.md) -----------------------------
+			/** 注目点(ワールド位置)と透かす半径 [m] を設定し、透過を有効にする。半径は 0.05 以上に丸める */
+			void SetOccluderFocus(const math::Vector3& focus, float radius);
+
+			/** 透過を無効にする(既定) */
+			void ClearOccluderFocus() { data_.occluderParams.x = 0.0f; }
+
+			/**
+			 * 透過の値を設定する。minOpacity は [0,1]、edgeSoftness は 0.01 以上、focusMargin は 0 以上に丸める
+			 * (丸めたらログを出す)。edgeSoftness と半径の関係はシェーダが min() で保つ。
+			 */
+			void SetOccluderParams(float minOpacity, float edgeSoftness, float focusMargin);
+
 			const LightingData& GetLightingData() const { return data_; }
 
 		private:

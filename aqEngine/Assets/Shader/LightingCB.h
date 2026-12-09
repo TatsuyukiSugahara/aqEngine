@@ -1,3 +1,6 @@
+#ifndef AQ_LIGHTING_CB_H
+#define AQ_LIGHTING_CB_H
+
 #define MAX_POINT_LIGHTS       8
 #define MAX_DIRECTIONAL_LIGHTS 4
 
@@ -34,4 +37,9 @@ cbuffer LightingCB : register(b1)
     PointLight       pointLights[MAX_POINT_LIGHTS];
     uint             pointLightCount;
     float3           cameraPosition;
+    // 遮る物の透過(遮る物の透過設計.md)。cameraPosition(float3)が 16B 境界で終わるので 432B / 448B に置かれる
+    float4           occluderFocus;   // xyz = 注目点(ワールド)、w = 半径 [m]
+    float4           occluderParams;  // x = 有効なら 1、y = minOpacity、z = edgeSoftness [m]、w = focusMargin [m]
 };
+
+#endif // AQ_LIGHTING_CB_H

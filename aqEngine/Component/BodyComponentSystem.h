@@ -41,6 +41,9 @@ namespace aq
 			float pbrMetallic_  = 0.0f;
 			float pbrRoughness_ = 0.5f;
 
+			/** 注目点とカメラの間にあるとき透かす (SetOccluderFade。PBR モードのみ。設計書/遮る物の透過設計.md) */
+			bool  occluderFade_ = false;
+
 			/** 地面の円モード (SetGroundDisc。設計書/地面の円(GroundDisc)設計.md) */
 			bool  useGroundDisc_ = false;
 			float discFill_      = 1.0f;
@@ -62,6 +65,12 @@ namespace aq
 			 * @param roughness [0,1] 0=鏡面, 1=粗面
 			 */
 			void SetPBRMaterial(float metallic, float roughness);
+
+			/**
+			 * カメラと注目点 (LightManager::SetOccluderFocus) の間にあるとき、この箱を透かすかを設定する (既定 false)。
+			 * PBR モード (SetPBRMaterial) の箱だけで効く。初期化前に呼んだ値も初期化完了時に反映される。
+			 */
+			void SetOccluderFade(bool enable);
 
 			/**
 			 * 地面に敷く半透明の円 (StaticMesh::ShaderType::GroundDisc) で描くようにする。
