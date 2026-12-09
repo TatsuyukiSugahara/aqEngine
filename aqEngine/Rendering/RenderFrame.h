@@ -158,6 +158,16 @@ namespace aq
 			bool          windEnabled = false;            // b2 の WindCB を積むか
 			math::Vector4 windParams;                     // x=経過時間[s], y=揺れ幅[m], z=周波数, w=未使用
 			math::Vector4 windDirection;                  // xyz=風向, w=未使用
+
+			// G-Buffer の経路(InstancedPBRLit のみ。インスタンス描画のライティング設計.md)。
+			// gbufferPS が null の項目は今までどおり forward(vs / ps)だけで描く。
+			// gbufferPS を持つ項目は、G-Buffer のある構成では G-Buffer だけで描き(b2 = 材質)、
+			// 無い構成(Mobile)では forward の vs / ps で描く。
+			std::shared_ptr<graphics::IShader>       gbufferVS;   // G-Buffer 用 VS(InstancedPBRGBuffer.fx)
+			std::shared_ptr<graphics::IShader>       gbufferPS;   // G-Buffer 用 PS(null = G-Buffer に書かない)
+			std::shared_ptr<graphics::IShader>       shadowVS;    // 影用 VS(ShadowDepthInstanced.fx。null = 影を落とさない)
+			graphics::PBRMaterialCBData              materialCB;  // b2(G-Buffer の経路のみ)
+			bool                                     castShadow = false;   // shadowVS と両方そろったときだけ影を落とす
 		};
 
 
@@ -210,7 +220,7 @@ namespace aq
 			std::vector<RenderItem>      forwardItems;  // forward  (透明・特殊マテリアル)
 			std::vector<OceanRenderItem> oceanItems;   // 海描画用
 			std::vector<DecalRenderItem> decalItems;   // 投影デカール (GBuffer へ書き戻し)
-			std::vector<InstancedRenderItem> instancedItems;  // インスタンス描画 (forward)
+			std::vector<InstancedRenderItem> instancedItems;  // インスタンス描画 (forward。gbufferPS を持つ物は G-Buffer)
 			std::vector<ParticleRenderItem>  particleItems;   // パーティクル (半透明ビルボード)
 
 			void Clear() { items.clear(); forwardItems.clear(); oceanItems.clear(); decalItems.clear(); instancedItems.clear(); particleItems.clear(); }

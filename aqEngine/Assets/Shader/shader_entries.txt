@@ -48,6 +48,8 @@ InstancedGrass.fx     VSMain     vs   # [参照] Graphics/InstancedStaticMesh.cp
 InstancedGrass.fx     PSMain     ps   # [参照] Graphics/InstancedStaticMesh.cpp
 InstancedModelTex.fx  VSMain     vs   # [参照] Graphics/StaticMesh.cpp / InstancedStaticMesh.cpp
 InstancedModelTex.fx  PSMain     ps   # [参照] Graphics/StaticMesh.cpp / InstancedStaticMesh.cpp
+InstancedPBRGBuffer.fx VSMain    vs   # [参照] Graphics/InstancedStaticMesh.cpp
+InstancedPBRGBuffer.fx PSMain    ps   # [参照] Graphics/InstancedStaticMesh.cpp
 InstancedSimple.fx    VSMain     vs   # [参照] Graphics/StaticMesh.cpp / InstancedStaticMesh.cpp
 InstancedSimple.fx    PSMain     ps   # [参照] Graphics/StaticMesh.cpp / InstancedStaticMesh.cpp
 Model.fx              VSMain     vs   # [参照] Graphics/StaticMesh.cpp
@@ -75,6 +77,7 @@ SSRComposite.fx       VSMain     vs   # [参照] Rendering/SSR/SSRRenderer.cpp
 SSRComposite.fx       PSMain     ps   # [参照] Rendering/SSR/SSRRenderer.cpp
 SSRTrace.fx           main       cs   # [参照] Rendering/SSR/SSRRenderer.cpp
 ShadowDepth.fx        VSMain     vs   # [参照] Rendering/Shadow/HardShadowRenderer.cpp
+ShadowDepthInstanced.fx VSMain   vs   # [参照] Graphics/InstancedStaticMesh.cpp
 SimpleBox.fx          VSMain     vs   # [参照] Graphics/StaticMesh.cpp
 SimpleBox.fx          PSMain     ps   # [参照] Graphics/StaticMesh.cpp
 SkeletalModelLit.fx   VSMain     vs   # [参照] Graphics/SkeletalMesh.cpp

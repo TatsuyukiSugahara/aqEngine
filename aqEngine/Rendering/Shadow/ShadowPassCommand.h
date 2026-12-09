@@ -43,6 +43,22 @@ namespace aq
 		};
 
 
+		/**
+		 * シャドウパス 1 ドローコール(インスタンス描画): デプスのみ書き込み。
+		 * world は per-instance ストリームから取るので b0 の world は単位行列。b3 は影の定数、
+		 * b2 は ShadowBeginCommand が束ねた lightSlice のまま。slot0 + slot1 で DrawIndexedInstanced する。
+		 * VS は item.shadowVS(ShadowDepthInstanced.fx)。null のアイテムは呼び出し元がスキップすること。
+		 */
+		class InstancedShadowCastCommand final : public IRenderCommand
+		{
+		public:
+			explicit InstancedShadowCastCommand(const InstancedRenderItem& item);
+			void Execute(graphics::RenderContext& ctx, FrameContext& fc) const override;
+		private:
+			InstancedRenderItem item_;
+		};
+
+
 		/** シャドウパス終了: 直前の RT を復元 + シャドウ SRV を t4/s1 にバインド */
 		class ShadowEndCommand final : public IRenderCommand
 		{

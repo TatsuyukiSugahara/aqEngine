@@ -31,6 +31,7 @@ namespace aq
 				InstancedTextured, // InstancedModelTex.fx (per-instance ワールド行列・アルベドテクスチャ+簡易ライト)
 				InstancedGrass,    // InstancedGrass.fx (per-instance ワールド行列・風揺れ+縦グラデーション)
 				GroundDisc,        // GroundDisc.fx (地面に敷く半透明の円。forward・params[0]=色/不透明度, params[1]=(fill, ringWidth))
+				InstancedPBRLit,   // InstancedPBRGBuffer.fx (per-instance ワールド行列・G-Buffer に書きライトと影を受ける。G-Buffer の無い構成では forward。インスタンス描画のライティング設計.md)
 			};
 
 		private:

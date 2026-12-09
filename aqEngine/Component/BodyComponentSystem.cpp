@@ -285,13 +285,20 @@ namespace aq
 
 		aq::graphics::InstancedStaticMesh* BoxStaticMeshComponent::RegisterInstancedMesh(const char* name)
 		{
+			return RegisterInstancedMesh(name, aq::graphics::StaticMesh::ShaderType::InstancedSimple);
+		}
+
+
+		aq::graphics::InstancedStaticMesh* BoxStaticMeshComponent::RegisterInstancedMesh(const char* name,
+		                                                                                const aq::graphics::StaticMesh::ShaderType shaderType)
+		{
 			// 箱ジオメトリはこの翻訳単位の無名 namespace にあるため、ゲーム側からは
 			// このヘルパ経由でしかインスタンス用の共有メッシュを作れない。
 			auto* mesh = aq::graphics::InstancedStaticMesh::RegisterFromData(
 				name,
 				BOX_VERTEX_BUFFER, ArraySize(BOX_VERTEX_BUFFER), sizeof(aq::graphics::VertexData),
 				BOX_INDEX_BUFFER,  ArraySize(BOX_INDEX_BUFFER),
-				aq::graphics::StaticMesh::ShaderType::InstancedSimple);
+				shaderType);
 			if (mesh == nullptr) { return nullptr; }
 
 			// ±0.5 の単位キューブ。per-instance フラスタムカリングの対象にするため明示指定する。

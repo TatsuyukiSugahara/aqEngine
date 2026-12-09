@@ -37,6 +37,8 @@ aqEngine の概要設計、バックエンド詳細、データ仕様、移植�
 | [Vulkanバックエンド設計](VulkanBackend設計.md) | Vulkan 1.3、Dynamic Rendering、Descriptor、同期、実装フェーズ |
 | [カリング設計](カリング設計.md) | Frustum、Hi-Z、Cluster、GPU駆動カリング、間接描画 |
 | [レンダーパイプライン設計](レンダーパイプライン設計.md) | パス列方式。`IRenderPass` / `PipelineBuilder` / `PassResources`、プラットフォーム別構成、ゲーム独自パスの挿入、フェーズ計画 P1〜P5(2026-09-16 設計、実装未着手) |
+| [インスタンス描画のライティング設計](インスタンス描画のライティング設計.md) | `InstancedStaticMesh` の新しい `ShaderType::InstancedPBRLit`。床・壁などのインスタンス描画を G-Buffer に書き、ライト・影・デカールを受けて影を落とす。G-Buffer の経路では b2 = 材質、Mobile は forward。フェーズ I0(2026-12-09 設計承認) |
+| [遮る物の透過設計](遮る物の透過設計.md) | カメラと注目点の間にある壁などを、その部分だけディザで透かす(`OccluderFade`)。インスタンス描画のライティング設計の経路の上に載せる。フェーズ O0(2026-12-09 設計承認、実装は I0 の後) |
 
 ## ECS / ゲーム構築
 

@@ -35,8 +35,56 @@ namespace aq
 				{
 				case StaticMesh::ShaderType::InstancedTextured: return "aqEngine/Assets/Shader/InstancedModelTex.fx";
 				case StaticMesh::ShaderType::InstancedGrass:    return "aqEngine/Assets/Shader/InstancedGrass.fx";
+				// InstancedPBRLit の forward 用(アルベドが無いとき)。アルベドがあるときの InstancedModelTex と
+				// G-Buffer・影のシェーダは SetupShaders で別に読む
+				case StaticMesh::ShaderType::InstancedPBRLit:   return "aqEngine/Assets/Shader/InstancedSimple.fx";
 				default:                                        return "aqEngine/Assets/Shader/InstancedSimple.fx";
 				}
+			}
+
+			// InstancedPBRLit の G-Buffer 用(VS + PS)・影用(VS)・forward 用のテクスチャ付き(アルベドがあるとき)
+			static constexpr const char* INSTANCED_GBUFFER_SHADER_PATH  = "aqEngine/Assets/Shader/InstancedPBRGBuffer.fx";
+			static constexpr const char* INSTANCED_SHADOW_SHADER_PATH   = "aqEngine/Assets/Shader/ShadowDepthInstanced.fx";
+			static constexpr const char* INSTANCED_TEXTURED_SHADER_PATH = "aqEngine/Assets/Shader/InstancedModelTex.fx";
+
+			// InstancedPBRLit の材質の既定値(インスタンス描画のライティング設計.md §4)
+			static constexpr float DEFAULT_PBR_METALLIC  = 0.0f;
+			static constexpr float DEFAULT_PBR_ROUGHNESS = 0.8f;
+			static constexpr float DEFAULT_PBR_SPECULAR  = 0.5f;
+
+			// SetMaterialFlag で立てられるフラグ。
+			// TODO(O0): 遮る物の透過設計.md の OccluderFade を足す
+			static constexpr uint32_t ALLOWED_PBR_FLAGS = PBRFlag_ReceiveShadow | PBRFlag_NoDecal;
+
+
+			std::shared_ptr<ISamplerState> CreateWrapSampler()
+			{
+				SamplerDesc desc;
+				desc.filter   = FilterMode::MinMagMipLinear;
+				desc.addressU = AddressMode::Wrap;
+				desc.addressV = AddressMode::Wrap;
+				desc.addressW = AddressMode::Wrap;
+				return GraphicsDevice::Get().CreateSamplerState(desc);
+			}
+
+
+			// アルベドの無い InstancedPBRLit の t0 に差す 1x1 の白(基本色 = t0 × インスタンスの色 を色だけにする)。
+			// 作り方は BoxStaticMeshComponent::ApplyPBRBaseColor と同じ。
+			std::shared_ptr<IShaderResourceView> CreateWhiteTexture()
+			{
+				static constexpr uint8_t WHITE_PIXEL[4] = { 255, 255, 255, 255 };
+
+				Texture2DDesc desc;
+				desc.width     = 1;
+				desc.height    = 1;
+				desc.mipLevels = 1;
+				desc.format    = PixelFormat::R8G8B8A8_Unorm;
+
+				ImageData data;
+				data.pixels     = WHITE_PIXEL;
+				data.rowPitch   = 4;
+				data.slicePitch = 4;
+				return GraphicsDevice::Get().CreateTexture2D(desc, data);
 			}
 		}
 
@@ -49,9 +97,8 @@ namespace aq
 			indexBuffer_  = GraphicsDevice::Get().CreateIndexBuffer(indexNum, indexBuffer);
 			indexCount_   = indexNum;
 
-			const char* path = InstancedShaderPath(shaderType);
-			vs_ = aq::res::ResourceManager::Get().LoadShader(path, "VSMain", IShader::ShaderType::VS);
-			ps_ = aq::res::ResourceManager::Get().LoadShader(path, "PSMain", IShader::ShaderType::PS);
+			// 自作頂点(箱など)にはアルベドを渡す口が無い
+			SetupShaders(shaderType, false);
 		}
 
 
@@ -62,18 +109,49 @@ namespace aq
 			pendingMesh_    = meshResource;
 			albedoResource_ = albedo;
 
-			const char* path = InstancedShaderPath(shaderType);
-			vs_ = aq::res::ResourceManager::Get().LoadShader(path, "VSMain", IShader::ShaderType::VS);
-			ps_ = aq::res::ResourceManager::Get().LoadShader(path, "PSMain", IShader::ShaderType::PS);
+			SetupShaders(shaderType, true);
 
-			if (albedo) {
-				SamplerDesc desc;
-				desc.filter   = FilterMode::MinMagMipLinear;
-				desc.addressU = AddressMode::Wrap;
-				desc.addressV = AddressMode::Wrap;
-				desc.addressW = AddressMode::Wrap;
-				sampler_ = GraphicsDevice::Get().CreateSamplerState(desc);
+			if (albedo && !sampler_) {
+				sampler_ = CreateWrapSampler();
 			}
+		}
+
+
+		void InstancedStaticMesh::SetupShaders(const StaticMesh::ShaderType shaderType, const bool mayHaveAlbedo)
+		{
+			shaderType_ = shaderType;
+
+			auto& resourceManager = aq::res::ResourceManager::Get();
+			const char* path = InstancedShaderPath(shaderType);
+			vs_ = resourceManager.LoadShader(path, "VSMain", IShader::ShaderType::VS);
+			ps_ = resourceManager.LoadShader(path, "PSMain", IShader::ShaderType::PS);
+
+			if (!IsPBRLit()) { return; }
+
+			// forward 用(G-Buffer の無い構成)。アルベドはモデルの非同期ロードの後で分かることがあるので、
+			// アルベドを持ちうるメッシュは InstancedModelTex も読んでおき、FillInstancedRenderItem で選ぶ
+			if (mayHaveAlbedo) {
+				texturedVS_ = resourceManager.LoadShader(INSTANCED_TEXTURED_SHADER_PATH, "VSMain", IShader::ShaderType::VS);
+				texturedPS_ = resourceManager.LoadShader(INSTANCED_TEXTURED_SHADER_PATH, "PSMain", IShader::ShaderType::PS);
+			}
+
+			gbufferVS_ = resourceManager.LoadShader(INSTANCED_GBUFFER_SHADER_PATH, "VSMain", IShader::ShaderType::VS);
+			gbufferPS_ = resourceManager.LoadShader(INSTANCED_GBUFFER_SHADER_PATH, "PSMain", IShader::ShaderType::PS);
+			shadowVS_  = resourceManager.LoadShader(INSTANCED_SHADOW_SHADER_PATH,  "VSMain", IShader::ShaderType::VS);
+
+			// G-Buffer の PS は常に t0 を読むので、アルベドが無くても白とサンプラーを差す
+			whiteTexture_ = CreateWhiteTexture();
+			if (!sampler_) {
+				sampler_ = CreateWrapSampler();
+			}
+
+			pbrMaterialCB_           = PBRMaterialCBData{};
+			pbrMaterialCB_.metallic  = DEFAULT_PBR_METALLIC;
+			pbrMaterialCB_.roughness = DEFAULT_PBR_ROUGHNESS;
+			pbrMaterialCB_.specular  = DEFAULT_PBR_SPECULAR;
+			pbrMaterialCB_.flags     = PBRFlag_ReceiveShadow;
+			pbrMaterialCB_.dither    = 1.0f;
+			castShadow_              = true;
 		}
 
 
@@ -105,6 +183,12 @@ namespace aq
 
 		void InstancedStaticMesh::SetWindParams(const float strength, const float frequency, const math::Vector3& direction)
 		{
+			// G-Buffer の経路では b2 を材質に使うので、風の定数を積めない
+			if (IsPBRLit()) {
+				aq::StartupMarkf("[InstancedStaticMesh] InstancedPBRLit では風を使えないため SetWindParams を無視します");
+				return;
+			}
+
 			windStrength_  = strength;
 			windFrequency_ = frequency;
 
@@ -114,6 +198,45 @@ namespace aq
 				windDirection_.Set(1.0f, 0.0f, 0.0f);
 			}
 			windEnabled_ = true;
+		}
+
+
+		void InstancedStaticMesh::SetPBRMaterial(const float metallic, const float roughness, const float specular)
+		{
+			if (!IsPBRLit()) { return; }
+			pbrMaterialCB_.metallic  = metallic;
+			pbrMaterialCB_.roughness = roughness;
+			pbrMaterialCB_.specular  = specular;
+		}
+
+
+		void InstancedStaticMesh::SetMaterialFlag(const PBRMaterialFlags flag, const bool enable)
+		{
+			if (!IsPBRLit()) { return; }
+
+			// 法線マップ等のフラグを立てると、束ねていない t1〜t3 を読む経路になるので受け付けない
+			const uint32_t bit = static_cast<uint32_t>(flag);
+			if (bit == 0 || (bit & ~ALLOWED_PBR_FLAGS) != 0) {
+				aq::StartupMarkf("[InstancedStaticMesh] InstancedPBRLit で立てられないフラグ (0x%x) のため SetMaterialFlag を無視します", bit);
+				return;
+			}
+
+			if (enable) { pbrMaterialCB_.flags |= bit; }
+			else        { pbrMaterialCB_.flags &= ~bit; }
+		}
+
+
+		void InstancedStaticMesh::SetTranslucent(const float dither)
+		{
+			if (!IsPBRLit()) { return; }
+			pbrMaterialCB_.dither = dither;
+		}
+
+
+		void InstancedStaticMesh::SetCastShadow(const bool cast)
+		{
+			if (!IsPBRLit()) { return; }
+			castShadow_ = cast;
 		}
 
 
@@ -136,12 +259,7 @@ namespace aq
 					}
 					// テクスチャがあるのにサンプラー未作成なら作る。
 					if (albedoResource_ && !sampler_) {
-						SamplerDesc desc;
-						desc.filter   = FilterMode::MinMagMipLinear;
-						desc.addressU = AddressMode::Wrap;
-						desc.addressV = AddressMode::Wrap;
-						desc.addressW = AddressMode::Wrap;
-						sampler_ = GraphicsDevice::Get().CreateSamplerState(desc);
+						sampler_ = CreateWrapSampler();
 					}
 				}
 			}
@@ -187,24 +305,57 @@ namespace aq
 		{
 			if (instanceCount_ == 0)                              { return false; }
 			if (!vertexBuffer_ || !indexBuffer_ || !instanceBuffer_) { return false; }
-			if (!vs_ || !ps_ || !vs_->IsCompleted() || !ps_->IsCompleted()) { return false; }
 
-			IShader* vs = vs_->GetShader();
-			IShader* ps = ps_->GetShader();
+			// アルベドテクスチャ(任意)。完了後に SRV を alias して渡す。
+			std::shared_ptr<IShaderResourceView> albedo;
+			if (albedoResource_ && albedoResource_->IsCompleted()) {
+				IShaderResourceView* srv = albedoResource_->GetShaderResourceView();
+				if (srv) { albedo = std::shared_ptr<IShaderResourceView>(albedoResource_, srv); }
+			}
+
+			// forward 用のシェーダ。InstancedPBRLit はアルベドがあれば InstancedModelTex、無ければ InstancedSimple
+			// (アルベドはモデルの非同期ロードの後で分かることがあるので、描画項目を作るたびに選ぶ)
+			const bool useTextured = IsPBRLit() && albedo && texturedVS_ && texturedPS_;
+			const aq::res::RefShaderResource& vsResource = useTextured ? texturedVS_ : vs_;
+			const aq::res::RefShaderResource& psResource = useTextured ? texturedPS_ : ps_;
+			if (!vsResource || !psResource || !vsResource->IsCompleted() || !psResource->IsCompleted()) { return false; }
+
+			IShader* vs = vsResource->GetShader();
+			IShader* ps = psResource->GetShader();
 			if (!vs || !ps) { return false; }
+
+			// G-Buffer 用は読み終わるまで描かない(読み終わる前に forward で描くと、構成によって見た目が一瞬変わる)
+			if (IsPBRLit()) {
+				if (!gbufferVS_ || !gbufferPS_ || !gbufferVS_->IsCompleted() || !gbufferPS_->IsCompleted()) { return false; }
+			}
 
 			out.vertexBuffer   = vertexBuffer_;
 			out.instanceBuffer = instanceBuffer_;
 			out.indexBuffer    = indexBuffer_;
-			out.vs = std::shared_ptr<IShader>(vs_, vs);   // リソースを alias して寿命を繋ぐ
-			out.ps = std::shared_ptr<IShader>(ps_, ps);
-
-			// アルベドテクスチャ(任意)。完了後に SRV を alias して渡す。
-			if (albedoResource_ && albedoResource_->IsCompleted()) {
-				IShaderResourceView* srv = albedoResource_->GetShaderResourceView();
-				if (srv) { out.albedo = std::shared_ptr<IShaderResourceView>(albedoResource_, srv); }
-			}
+			out.vs = std::shared_ptr<IShader>(vsResource, vs);   // リソースを alias して寿命を繋ぐ
+			out.ps = std::shared_ptr<IShader>(psResource, ps);
+			out.albedo  = albedo;
 			out.sampler = sampler_;
+
+			// G-Buffer の経路(InstancedPBRLit)。設定は値で写すのでレンダースレッドと競合しない
+			if (IsPBRLit())
+			{
+				IShader* gbufferVS = gbufferVS_->GetShader();
+				IShader* gbufferPS = gbufferPS_->GetShader();
+				if (gbufferVS && gbufferPS) {
+					out.gbufferVS = std::shared_ptr<IShader>(gbufferVS_, gbufferVS);
+					out.gbufferPS = std::shared_ptr<IShader>(gbufferPS_, gbufferPS);
+				}
+				if (shadowVS_ && shadowVS_->IsCompleted()) {
+					if (IShader* shadowVS = shadowVS_->GetShader()) {
+						out.shadowVS = std::shared_ptr<IShader>(shadowVS_, shadowVS);
+					}
+				}
+				// G-Buffer の PS は t0 × インスタンスの色を基本色にするので、アルベドが無ければ白を差す
+				if (!out.albedo) { out.albedo = whiteTexture_; }
+				out.materialCB = pbrMaterialCB_;
+				out.castShadow = castShadow_;
+			}
 
 			// 風揺れ(草など)。時刻はゲームスレッドで採った値を受け取ってそのまま載せる。
 			out.windEnabled = windEnabled_;

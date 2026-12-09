@@ -59,6 +59,12 @@ namespace aq
 					if (item.castShadow && !item.translucent)
 						outList.Enqueue<ShadowCastCommand>(item, shadowVS_);
 				}
+				// インスタンス描画(InstancedPBRLit)はメッシュ単位の castShadow と、専用の影用 VS を持つ物だけ
+				// (インスタンス描画のライティング設計.md)。対象はカメラの視錐台で選ばれたインスタンス(収集のまま)
+				for (const InstancedRenderItem& item : frame.instancedItems) {
+					if (item.castShadow && item.shadowVS)
+						outList.Enqueue<InstancedShadowCastCommand>(item);
+				}
 
 				outList.Enqueue<ShadowEndCommand>(
 					*depthMap_, prevHandle, prevViewportW, prevViewportH);

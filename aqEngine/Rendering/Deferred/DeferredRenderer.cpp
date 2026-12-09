@@ -1,6 +1,7 @@
 #include "aq.h"
 #include "DeferredRenderer.h"
 #include "GBufferItemCommand.h"
+#include "InstancedGBufferItemCommand.h"
 #include "DeferredLightingCommand.h"
 #include "DeferredDecalCommand.h"
 #include "Rendering/SetBlendModeCommand.h"
@@ -182,6 +183,13 @@ namespace aq
 			{
 				if (item.gbufferPS)
 					outList.Enqueue<GBufferItemCommand>(item, frame.camera);
+			}
+
+			// インスタンス描画のうち G-Buffer 用の PS を持つ物(InstancedPBRLit。インスタンス描画のライティング設計.md)
+			for (const InstancedRenderItem& item : frame.instancedItems)
+			{
+				if (item.gbufferPS)
+					outList.Enqueue<InstancedGBufferItemCommand>(item, frame.camera);
 			}
 		}
 

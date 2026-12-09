@@ -85,7 +85,10 @@ namespace aq
 			}
 			// 床・壁などの instanced は不透明なので、半透明より先に描く
 			// (半透明の板が深度を書いたあとに描くと、板の下の床が深度テストで消える)。
+			// G-Buffer 用の PS を持つ物(InstancedPBRLit)は、G-Buffer のある構成では G-Buffer で描き済みなので飛ばし、
+			// 無い構成(Mobile)では forward の vs / ps で描く(frame.items と同じ振り分け)。
 			for (const InstancedRenderItem& item : frame.instancedItems) {
+				if (hasDepth && item.gbufferPS) { continue; }
 				outList.Enqueue<InstancedDrawItemCommand>(item, frame.camera);
 			}
 

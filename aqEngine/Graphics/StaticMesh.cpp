@@ -32,8 +32,10 @@ namespace aq
 				// InstancedGrass は InstancedStaticMesh 側でシェーダを引くのでここでは使わない。enum の添字を合わせる埋め草
 				{ "aqEngine/Assets/Shader/InstancedGrass.fx",    "VSMain", "aqEngine/Assets/Shader/InstancedGrass.fx",    "PSMain", nullptr,                                       nullptr  },  // InstancedGrass (埋め草)
 				{ "aqEngine/Assets/Shader/GroundDisc.fx",        "VSMain", "aqEngine/Assets/Shader/GroundDisc.fx",        "PSMain", nullptr,                                       nullptr  },  // GroundDisc
+				// InstancedPBRLit も InstancedStaticMesh 側でシェーダを引くのでここでは使わない。enum の添字を合わせる埋め草
+				{ "aqEngine/Assets/Shader/InstancedSimple.fx",   "VSMain", "aqEngine/Assets/Shader/InstancedSimple.fx",   "PSMain", nullptr,                                       nullptr  },  // InstancedPBRLit (埋め草)
 			};
-			static_assert(sizeof(shaderInformations) / sizeof(shaderInformations[0]) == static_cast<size_t>(StaticMesh::ShaderType::GroundDisc) + 1,
+			static_assert(sizeof(shaderInformations) / sizeof(shaderInformations[0]) == static_cast<size_t>(StaticMesh::ShaderType::InstancedPBRLit) + 1,
 			              "shaderInformations と StaticMesh::ShaderType の数を合わせること");
 		}
 

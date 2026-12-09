@@ -75,6 +75,24 @@ namespace aq
 			float                          windFrequency_  = 0.0f;                            // 揺れの周波数
 			math::Vector3                  windDirection_  = math::Vector3(1.0f, 0.0f, 0.0f); // 風向(正規化済み)
 
+			/** シェーダの種類(Initialize で確定する) */
+			StaticMesh::ShaderType         shaderType_     = StaticMesh::ShaderType::InstancedSimple;
+
+			/**
+			 * G-Buffer の経路(InstancedPBRLit のときだけ持つ。インスタンス描画のライティング設計.md)。
+			 * vs_ / ps_ は forward 用(アルベドが無いとき InstancedSimple)で、アルベドがあるときの
+			 * forward 用(InstancedModelTex)を別に持つ。アルベドはモデルの非同期ロードの後で分かることが
+			 * あるため、両方を読んでおき FillInstancedRenderItem で選ぶ。
+			 */
+			aq::res::RefShaderResource     texturedVS_;
+			aq::res::RefShaderResource     texturedPS_;
+			aq::res::RefShaderResource     gbufferVS_;
+			aq::res::RefShaderResource     gbufferPS_;
+			aq::res::RefShaderResource     shadowVS_;
+			std::shared_ptr<IShaderResourceView> whiteTexture_;   // アルベドが無いときの t0(1x1 の白)
+			PBRMaterialCBData              pbrMaterialCB_;
+			bool                           castShadow_     = true;
+
 
 		public:
 			InstancedStaticMesh()  = default;
@@ -115,6 +133,7 @@ namespace aq
 
 			/**
 			 * 風揺れパラメータを設定する(設定した時点で風揺れが有効になる)。
+			 * InstancedPBRLit では b2 を材質に使うため風は使えない(ログを出して無視する)。
 			 * @param strength  先端の揺れ幅 [m]
 			 * @param frequency 揺れの周波数
 			 * @param direction 風向(正規化できないときは既定の +X を使う)
@@ -124,6 +143,31 @@ namespace aq
 			/** 風揺れパラメータを持つか */
 			inline bool HasWind() const { return windEnabled_; }
 
+
+			/**
+			 * 材質の設定(InstancedPBRLit のときだけ効く。それ以外で呼んでも何もしない)。
+			 * 値は FillInstancedRenderItem(ゲームスレッドの収集の中)で描画項目へ値で写す。
+			 * メインスレッドで、収集(RenderSystem)の外で呼ぶこと。Register 系の直後に呼ぶのが基本。
+			 */
+		public:
+			/** metallic / roughness / specular を設定する(既定 0 / 0.8 / 0.5) */
+			void SetPBRMaterial(const float metallic, const float roughness, const float specular = 0.5f);
+
+			/**
+			 * 材質のフラグを立てる / 外す(既定は ReceiveShadow だけ立てる)。
+			 * 立てられるのは ReceiveShadow と NoDecal だけ。それ以外はログを出して無視する。
+			 * TODO(O0): 遮る物の透過設計.md の OccluderFade をここで立てられるようにする。
+			 */
+			void SetMaterialFlag(const PBRMaterialFlags flag, const bool enable);
+
+			/** 擬似半透明(StaticMesh::SetTranslucent と同じ意味。1 = 不透明) */
+			void SetTranslucent(const float dither);
+
+			/** 影を落とすか(既定 true) */
+			void SetCastShadow(const bool cast);
+
+
+		public:
 			/** 毎フレーム必ず呼ぶ。pending を動的VBへ書込み instanceCount_ を確定し、retired を計時する。 */
 			void FlushInstances();
 
@@ -131,6 +175,19 @@ namespace aq
 			bool FillInstancedRenderItem(rendering::InstancedRenderItem& out, const float time) const;
 
 
+		private:
+			/**
+			 * シェーダの種類を記録し、種類に合うシェーダを読む(InstancedPBRLit なら G-Buffer・影・1x1 の白・材質の既定値も)。
+			 * @param shaderType    シェーダの種類
+			 * @param mayHaveAlbedo アルベドを持ちうるか(モデルから作る経路)。InstancedPBRLit の forward 用に InstancedModelTex も読む
+			 */
+			void SetupShaders(const StaticMesh::ShaderType shaderType, const bool mayHaveAlbedo);
+
+			/** InstancedPBRLit のメッシュか */
+			inline bool IsPBRLit() const { return shaderType_ == StaticMesh::ShaderType::InstancedPBRLit; }
+
+
+		public:
 			// ── 静的レジストリ(全メッシュ一括処理) ──
 			/** shared_ptr で生成し、レジストリ(weak_ptr)へ登録する。 */
 			static std::shared_ptr<InstancedStaticMesh> Create();

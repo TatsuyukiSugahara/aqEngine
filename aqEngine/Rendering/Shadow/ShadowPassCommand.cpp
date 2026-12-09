@@ -78,6 +78,45 @@ namespace aq
 
 
 		// ----------------------------------------------------------------
+		// InstancedShadowCastCommand
+		// ----------------------------------------------------------------
+
+		InstancedShadowCastCommand::InstancedShadowCastCommand(const InstancedRenderItem& item)
+			: item_(item)
+		{}
+
+
+		void InstancedShadowCastCommand::Execute(graphics::RenderContext& ctx, FrameContext& fc) const
+		{
+			if (!item_.shadowVS) { return; }
+			if (item_.instanceCount == 0 || !item_.vertexBuffer || !item_.instanceBuffer || !item_.indexBuffer) { return; }
+
+			// b0: world は per-instance ストリーム(I_WORLD0..3)から取るので identity で送る
+			graphics::IConstantBuffer* drawCB = fc.perDrawCBPool->Allocate();
+			if (!drawCB) { return; }
+			graphics::VSConstantBuffer drawData;
+			drawData.world = math::Matrix4x4::Identity;
+			ctx.UpdateSubresource(*drawCB, drawData);
+			ctx.VSSetConstantBuffer(0, *drawCB);
+
+			// b3: シャドウ CB (lightViewProj など)。b2 は ShadowBeginCommand が束ねた lightSlice のまま
+			if (fc.shadowCB) {
+				ctx.VSSetConstantBuffer(3, *fc.shadowCB);
+			}
+
+			ctx.IASetVertexBuffer(*item_.vertexBuffer);              // slot0: 共有ジオメトリ
+			ctx.IASetVertexBufferSlot(1, *item_.instanceBuffer);    // slot1: per-instance ワールド行列 + 色
+			ctx.IASetIndexBuffer(*item_.indexBuffer);
+			ctx.IASetPrimitiveTopology(graphics::PrimitiveTopology::TriangleList);
+			ctx.VSSetShader(*item_.shadowVS);
+			ctx.PSUnsetShader();
+			ctx.IASetInputLayout(*item_.shadowVS);
+			AQ_DRAW_STAT(Shadow, item_.shadowVS.get(), nullptr, nullptr, item_.vertexBuffer.get(), 0u);
+			ctx.DrawIndexedInstanced(item_.indexCount, item_.instanceCount);
+		}
+
+
+		// ----------------------------------------------------------------
 		// ShadowEndCommand
 		// ----------------------------------------------------------------
 

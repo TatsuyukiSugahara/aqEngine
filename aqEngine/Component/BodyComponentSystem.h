@@ -122,6 +122,17 @@ namespace aq
 			 * @return 登録された (or 既存の) 共有メッシュ。寿命は名前レジストリが持つ
 			 */
 			static aq::graphics::InstancedStaticMesh* RegisterInstancedMesh(const char* name);
+
+			/**
+			 * RegisterInstancedMesh(name) のシェーダの種類を選べる版(既定の版は InstancedSimple)。
+			 * InstancedPBRLit を渡すと G-Buffer に書き、ライトと影を受けて影を落とす(インスタンス描画のライティング設計.md)。
+			 * 箱は UV が全頂点 (0,0) なのでアルベドは持たず、基本色はインスタンスの色だけになる。
+			 * @param name       InstancedStaticMeshComponent::SetMesh に渡す登録名
+			 * @param shaderType シェーダの種類(InstancedSimple / InstancedPBRLit など)
+			 * @return 登録された (or 既存の) 共有メッシュ。寿命は名前レジストリが持つ
+			 */
+			static aq::graphics::InstancedStaticMesh* RegisterInstancedMesh(const char* name,
+			                                                                const aq::graphics::StaticMesh::ShaderType shaderType);
 		};
 
 		class StaticMeshComponent : public aq::ecs::IComponent

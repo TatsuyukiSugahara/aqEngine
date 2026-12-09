@@ -701,6 +701,9 @@
     <ClCompile Include="Rendering\Deferred\GBufferItemCommand.cpp">
       <Filter>Rendering\Deferred</Filter>
     </ClCompile>
+    <ClCompile Include="Rendering\Deferred\InstancedGBufferItemCommand.cpp">
+      <Filter>Rendering\Deferred</Filter>
+    </ClCompile>
     <ClCompile Include="Rendering\Deferred\DeferredLightingCommand.cpp">
       <Filter>Rendering\Deferred</Filter>
     </ClCompile>
@@ -1712,6 +1715,9 @@
       <Filter>Rendering\Deferred</Filter>
     </ClInclude>
     <ClInclude Include="Rendering\Deferred\GBufferItemCommand.h">
+      <Filter>Rendering\Deferred</Filter>
+    </ClInclude>
+    <ClInclude Include="Rendering\Deferred\InstancedGBufferItemCommand.h">
       <Filter>Rendering\Deferred</Filter>
     </ClInclude>
     <ClInclude Include="Rendering\Deferred\DeferredLightingCommand.h">
