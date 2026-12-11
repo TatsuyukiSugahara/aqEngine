@@ -48,6 +48,13 @@ float PBR_EncodePixelTag()
     return tag;
 }
 
+// PBR_EncodePixelTag に「透かしの最中」の +16 を足した pixelTag。
+// faded は PBR_OccluderFadeClip の戻り値(透過の不透明度が 1 未満の範囲にいたか)を渡す。
+float PBR_EncodePixelTagFaded(bool faded)
+{
+    return PBR_EncodePixelTag() + (faded ? 16.0 : 0.0);
+}
+
 // ディファードでは半透明を直接書けないため、dither(=不透明度) に応じてピクセルを
 // 確率的に discard し擬似半透明を表現する（4x4 Bayer スクリーンスペース ディザ）。
 // svPos には SV_POSITION.xy（ピクセル座標）を渡すこと。

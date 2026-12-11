@@ -10,12 +10,14 @@
 // PBR_DitherClip の代わりに PS の先頭で呼ぶ。
 // フラグ PBR_OCCLUDER_FADE が無い、または occluderParams.x が無効なら PBR_DitherClip と同じ。
 // svPos には SV_POSITION.xy、worldPos には画素のワールド位置を渡すこと。
-void PBR_OccluderFadeClip(float2 svPos, float3 worldPos)
+// 戻り値: 透過の不透明度(dither との合成前)が 1 未満だった = 注目点の円柱の、透ける範囲にいた。
+// フラグが無い・無効のときは false。clip の動きは戻り値に影響されない。
+bool PBR_OccluderFadeClip(float2 svPos, float3 worldPos)
 {
     if ((pbrMaterialFlags & PBR_OCCLUDER_FADE) == 0 || occluderParams.x < 0.5)
     {
         PBR_DitherClip(svPos);
-        return;
+        return false;
     }
 
     float opacity = 1.0;
@@ -37,11 +39,13 @@ void PBR_OccluderFadeClip(float2 svPos, float3 worldPos)
     }
 
     // dither(1 = 不透明)との合成は小さい方。両方 1 なら全画素残す(PBR_DitherClip と同じ早期 return)
+    const bool faded = opacity < 1.0;
     float a = min(opacity, dither);
     if (a >= 1.0)
-        return;
+        return faded;
 
     clip(a - PBR_DitherThreshold(svPos));
+    return faded;
 }
 
 #endif // AQ_OCCLUDER_FADE_H

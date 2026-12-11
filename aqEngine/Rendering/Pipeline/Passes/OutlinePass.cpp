@@ -21,6 +21,8 @@ namespace aq
 			decl.ReadsOptional(PassResourceKeys::Output);
 			// GBuffer を持たない列でも組めるように任意にする(無ければ何もしない)。
 			decl.ReadsOptional(PassResourceKeys::GBuffer1);
+			// トゥーンだけの形(SetToonOnly)の pixelTag。無ければ toonOnly は効かない。
+			decl.ReadsOptional(PassResourceKeys::GBuffer3);
 			// DoF を使う列だけにある(無ければ線をぼかさない)。
 			decl.ReadsOptional(PassResourceKeys::DoFCoC);
 			decl.Writes(PassResourceKeys::Output);
@@ -117,6 +119,7 @@ namespace aq
 			if (!active_) { return; }
 
 			normalRT_ = res.Get(PassResourceKeys::GBuffer1);
+			tagRT_    = res.Has(PassResourceKeys::GBuffer3) ? res.Get(PassResourceKeys::GBuffer3) : RenderTargetHandle();
 
 			// 自分より前のパスが書いた Output を入力にし、以降の Output は自分の RT にする。
 			inputRT_ = res.Get(PassResourceKeys::Output);
@@ -143,10 +146,20 @@ namespace aq
 			// DoFCoC が無いフレームも t2 を未バインドにしない(API によっては未バインドの SRV が
 			// 検証エラーや不定値になる)ため、ダミーとして法線を入れる。useCoC = 0 なのでシェーダは読まない。
 			const RenderTargetHandle cocRT     = useCoC ? res.Get(PassResourceKeys::DoFCoC) : normalRT_;
-			const RenderTargetHandle inputs[3] = { input, normalRT_, cocRT };
+
+			// トゥーンだけの形は GBuffer3 があるときだけ。無いときは t3 にも法線をダミーで入れ、toonOnly = 0 で渡す
+			// (無効な RT を渡すと FullscreenComputeCommand が描画ごと飛ばす)。
+			const bool useTag = toonOnly_ && tagRT_.IsValid();
+			cb.toonOnly       = useTag ? 1u : 0u;
+			if (toonOnly_ && !useTag && !toonOnlyWarned_) {
+				toonOnlyWarned_ = true;
+				aq::StartupMark("[pipeline] OutlinePass: GBuffer3 が無いのでトゥーンだけの形は無効");
+			}
+			const RenderTargetHandle tagInput  = useTag ? tagRT_ : normalRT_;
+			const RenderTargetHandle inputs[4] = { input, normalRT_, cocRT, tagInput };
 
 			outList.Enqueue<FullscreenComputeCommand>(
-				shader_.get(), inputs, 3u, outputRT_,
+				shader_.get(), inputs, 4u, outputRT_,
 				constantBuffer_.get(), &cb, static_cast<uint32_t>(sizeof(cb)),
 				static_cast<uint32_t>(view.fullWidth), static_cast<uint32_t>(view.fullHeight));
 

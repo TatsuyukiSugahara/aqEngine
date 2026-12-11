@@ -14,7 +14,12 @@
 // 線は物体側と背景側の両方の画素に描かれるので、最小にすればピント内の物に接する線はくっきり残り、
 // ぼけた物どうしの線だけがぼける。円盤の各点は、その点の線のぼけ半径が中心まで届くときだけ取り込む
 // (届かない点は 0 として数える)。これが無いと、ピント内の線がぼけた背景の画素に拾われて輪のように滲む。
+// g_ToonOnly != 0 のときは、線をトゥーンの物の外形と、トゥーンどうしの折り目だけにする
+// (設計書/トゥーン設計.md §3「輪郭線の組の判定」)。GBuffer3.a の pixelTag(PixelTag.h)で組ごとに決める。
+// g_ToonOnly == 0 の計算は従来と同じ。
 // OutlineCBData (OutlinePass.h) とレイアウトを一致させること。
+
+#include "PixelTag.h"
 
 cbuffer OutlineCB : register(b0)
 {
@@ -25,7 +30,7 @@ cbuffer OutlineCB : register(b0)
 	uint   g_Height;
 	int    g_Thickness;   // 隣接画素までの距離 (px)
 	uint   g_UseCoC;      // 1 なら g_CoC で線をぼかす
-	uint   g_Pad0;
+	uint   g_ToonOnly;    // 1 ならトゥーンの物の外形とトゥーンどうしの折り目だけを線にする (t3 の pixelTag を読む)
 	uint   g_Pad1;
 	uint   g_Pad2;
 };
@@ -33,6 +38,7 @@ cbuffer OutlineCB : register(b0)
 Texture2D<float4>   g_Scene  : register(t0);   // 直前の色 (トーンマップ後の LDR)
 Texture2D<float4>   g_Normal : register(t1);   // GBuffer1 (N.xyz + roughness)
 Texture2D<float>    g_CoC    : register(t2);   // DoFCoC (符号付きぼけ半径、画素)。g_UseCoC == 0 なら読まない
+Texture2D<float4>   g_Tag    : register(t3);   // GBuffer3 (.a = pixelTag)。g_ToonOnly == 0 なら読まない
 RWTexture2D<float4> g_Output : register(u0);
 
 // G-Buffer は 0 クリアなので、法線が長さ 0 の画素は「ジオメトリ無し」(背景・フォワード描画)。
@@ -53,6 +59,13 @@ float3 LoadNormal(int2 coord, out bool hasGeometry)
 
 	hasGeometry = dot(n, n) > kEmptyEpsilon;
 	return hasGeometry ? normalize(n) : float3(0.0f, 0.0f, 0.0f);
+}
+
+// 画素の pixelTag を返す。座標は LoadNormal と同じく画面内に clamp する。
+uint LoadTag(int2 coord)
+{
+	const int2 clamped = clamp(coord, int2(0, 0), int2(g_Width - 1, g_Height - 1));
+	return PixelTag_Decode(g_Tag.Load(int3(clamped, 0)).a);
 }
 
 // 画素の |ぼけ半径| (画素) を返す。座標は LoadNormal と同じく画面内に clamp する。
@@ -80,6 +93,8 @@ float ComputeEdge(int2 coord)
 	bool         centerHasGeometry;
 	const float3 centerNormal = LoadNormal(coord, centerHasGeometry);
 
+	const uint centerTag = (g_ToonOnly != 0) ? LoadTag(coord) : 0u;
+
 	// 十字 4 近傍と比べる。
 	float edge = 0.0f;
 	const int2 offsets[4] = {
@@ -92,6 +107,26 @@ float ComputeEdge(int2 coord)
 	{
 		bool         neighborHasGeometry;
 		const float3 neighborNormal = LoadNormal(coord + offsets[i], neighborHasGeometry);
+
+		if (g_ToonOnly != 0) {
+			const uint neighborTag = LoadTag(coord + offsets[i]);
+			if (PixelTag_IsFaded(centerTag) || PixelTag_IsFaded(neighborTag)) {
+				// 透かしの最中の画素が絡む組は線にしない。
+				continue;
+			}
+			const bool centerToon   = PixelTag_IsToon(centerTag);
+			const bool neighborToon = PixelTag_IsToon(neighborTag);
+			if (!centerToon && !neighborToon) {
+				// どちらもトゥーンでない (背景を含む)。
+				continue;
+			}
+			if (centerToon != neighborToon) {
+				// トゥーンの物の外形 (片方が背景の場合もここ)。
+				edge = 1.0f;
+				continue;
+			}
+			// どちらもトゥーン: 下の従来の法線の差の判定へ進む。
+		}
 
 		if (centerHasGeometry != neighborHasGeometry) {
 			// 片方だけ背景 = シルエット。

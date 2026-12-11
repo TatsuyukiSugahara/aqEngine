@@ -76,13 +76,13 @@ PSOutput PSMain(PSInput input)
 {
     // 擬似半透明: dither<1.0 のピクセルをスクリーンスペース ディザで discard
     // 遮る物の透過(PBR_OCCLUDER_FADE の材質のみ。遮る物の透過設計.md)も同じ clip でまとめる
-    PBR_OccluderFadeClip(input.svPos.xy, input.worldPos);
+    const bool faded = PBR_OccluderFadeClip(input.svPos.xy, input.worldPos);
 
     // 基本色 = アルベド × インスタンスの色
     float3 baseColor = baseColorTex.Sample(samp, input.uv).rgb * input.color.rgb;
 
     // pixelTag: 1=影なし, 2=影あり / +4=デカール非対象(PBR_EncodePixelTag 参照)
-    float pixelTag = PBR_EncodePixelTag();
+    float pixelTag = PBR_EncodePixelTagFaded(faded);
 
     PSOutput o;
     o.gbuffer0 = float4(baseColor, metallic);

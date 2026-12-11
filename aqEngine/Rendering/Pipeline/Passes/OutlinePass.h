@@ -29,6 +29,7 @@ namespace aq
 		 *   auto builder = BuildStandardPipeline(preset);
 		 *   auto outline = std::make_unique<OutlinePass>();
 		 *   outline->SetColor(math::Vector3(0.0f, 0.05f, 0.1f));
+		 *   outline->SetToonOnly(true);   // トゥーンの物の外形とトゥーンどうしの折り目だけ(設計書/トゥーン設計.md)
 		 *   builder.InsertBefore<UIPass>(std::move(outline));
 		 *
 		 * 法線を書くパス(GBufferPass)が前に無い列(フォワードのみ構成)では、何もせず
@@ -47,7 +48,8 @@ namespace aq
 				uint32_t      height    = 0;
 				int32_t       thickness = 1;
 				uint32_t      useCoC    = 0;   // 1 なら t2 の DoFCoC で線をぼかす(Build が毎フレーム決める)
-				uint32_t      pad[3]    = { 0, 0, 0 };
+				uint32_t      toonOnly  = 0;   // 1 なら t3 の pixelTag でトゥーンだけの形にする(Build が GBuffer3 の有無で決める)
+				uint32_t      pad[2]    = { 0, 0 };
 			};
 			static_assert(sizeof(OutlineCBData) == 48, "OutlineCBData must be 48 bytes (16B aligned, Outline.fx と一致)");
 
@@ -60,6 +62,8 @@ namespace aq
 			RenderTargetHandle inputRT_;
 			/** GBuffer1(法線)。Wire が掲示板から取り直す。無効(active_ = false)なら INVALID */
 			RenderTargetHandle normalRT_;
+			/** GBuffer3(.a = pixelTag)。Wire が掲示板から取り直す。無ければ INVALID */
+			RenderTargetHandle tagRT_;
 			/** PrepareResize が作った新しい出力 RT(CommitResize で outputRT_ へ入れ替わる) */
 			RenderTargetHandle pendingOutputRT_;
 			/** pendingOutputRT_ の寸法(CommitResize で params_ へ反映する) */
@@ -73,6 +77,11 @@ namespace aq
 			bool active_ = false;
 
 			OutlineCBData params_;
+
+			/** トゥーンだけの形の要求(SetToonOnly)。実際に使うかは Build が GBuffer3 の有無で決める */
+			bool toonOnly_ = false;
+			/** toonOnly_ なのに GBuffer3 が無い旨のログを出したか(1 回だけ) */
+			bool toonOnlyWarned_ = false;
 
 
 		public:
@@ -115,11 +124,17 @@ namespace aq
 			inline void SetThreshold(const float threshold)    { params_.threshold = threshold; }
 			/** 線の太さ(隣接画素までの距離。px) */
 			inline void SetThickness(const int32_t thickness)  { params_.thickness = thickness; }
+			/**
+			 * トゥーンだけの形にする(設計書/トゥーン設計.md §3)。
+			 * 線をトゥーンの物の外形とトゥーンどうしの折り目だけにする。GBuffer3 が無い列では無視される。
+			 */
+			inline void SetToonOnly(const bool toonOnly)       { toonOnly_ = toonOnly; }
 
 			inline const math::Vector3& GetColor() const { return params_.color; }
 			inline float GetIntensity()            const { return params_.intensity; }
 			inline float GetThreshold()            const { return params_.threshold; }
 			inline int32_t GetThickness()          const { return params_.thickness; }
+			inline bool IsToonOnly()               const { return toonOnly_; }
 		};
 	}
 }
