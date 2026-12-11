@@ -8,6 +8,8 @@
 //           → GBuffer0.a = metallic を破壊しない。
 // 呼び出し: Draw(3, 0)（頂点バッファ不要）。
 
+#include "PixelTag.h"
+
 Texture2D    decalTex : register(t0);   // デカールテクスチャ (rgb + a=カバレッジ)
 Texture2D    gbuffer1 : register(t9);   // N.xyz + roughness
 Texture2D    gbuffer2 : register(t10);  // worldPos.xyz + specular
@@ -40,12 +42,10 @@ float4 PSMain(VSOutput input) : SV_TARGET
 {
     int2 coord = int2(input.svPos.xy);
 
-    // 空背景ピクセル (pixelTag < 0.5) はスキップ
-    float pixelTag = gbuffer3.Load(int3(coord, 0)).a;
-    clip(pixelTag - 0.5);
-
-    // pixelTag >= 4.5 は「デカール非対象」マーカー → このピクセルには貼らない
-    clip(4.5 - pixelTag);
+    // pixelTag(ビットの組。PixelTag.h)。空背景ピクセルと「デカール非対象」はスキップ
+    uint pixelTag = PixelTag_Decode(gbuffer3.Load(int3(coord, 0)).a);
+    if (PixelTag_IsBackground(pixelTag) || PixelTag_IsNoDecal(pixelTag))
+        discard;
 
     // worldPos → デカールローカル ([-0.5, 0.5]^3)
     float3 worldPos = gbuffer2.Load(int3(coord, 0)).xyz;

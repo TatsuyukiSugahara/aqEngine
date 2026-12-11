@@ -40,6 +40,8 @@ cbuffer LightingCB : register(b1)
     // 遮る物の透過(遮る物の透過設計.md)。cameraPosition(float3)が 16B 境界で終わるので 432B / 448B に置かれる
     float4           occluderFocus;   // xyz = 注目点(ワールド)、w = 半径 [m]
     float4           occluderParams;  // x = 有効なら 1、y = minOpacity、z = edgeSoftness [m]、w = focusMargin [m]
+    // トゥーン(トゥーン設計.md)。464B に置かれる
+    float4           toonParams;      // x = threshold、y = softness、z = shadowTone、w = 未使用
 };
 
 #endif // AQ_LIGHTING_CB_H

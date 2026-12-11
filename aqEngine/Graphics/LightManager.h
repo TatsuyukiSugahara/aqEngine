@@ -83,6 +83,13 @@ namespace aq
 			 */
 			void SetOccluderParams(float minOpacity, float edgeSoftness, float focusMargin);
 
+			// ---- トゥーン(トゥーン設計.md) -------------------------------------
+			/**
+			 * トゥーンの段の値を設定する(全体で 1 組)。threshold は [-1,1]、softness は [0.001,0.5]、
+			 * shadowTone は [0,1] に丸める(丸めたらログを出す)。
+			 */
+			void SetToonParams(float threshold, float softness, float shadowTone);
+
 			const LightingData& GetLightingData() const { return data_; }
 
 		private:

@@ -44,6 +44,9 @@ namespace aq
 			/** 注目点とカメラの間にあるとき透かす (SetOccluderFade。PBR モードのみ。設計書/遮る物の透過設計.md) */
 			bool  occluderFade_ = false;
 
+			/** 直接光の陰を段に分ける (SetToon。PBR モードのみ。設計書/トゥーン設計.md) */
+			bool  toon_ = false;
+
 			/** 地面の円モード (SetGroundDisc。設計書/地面の円(GroundDisc)設計.md) */
 			bool  useGroundDisc_ = false;
 			float discFill_      = 1.0f;
@@ -71,6 +74,12 @@ namespace aq
 			 * PBR モード (SetPBRMaterial) の箱だけで効く。初期化前に呼んだ値も初期化完了時に反映される。
 			 */
 			void SetOccluderFade(bool enable);
+
+			/**
+			 * 直接光の陰を段に分ける(トゥーン)かを設定する (既定 false。設計書/トゥーン設計.md)。
+			 * PBR モード (SetPBRMaterial) の箱だけで効く。初期化前に呼んだ値も初期化完了時に反映される。
+			 */
+			void SetToon(bool enable);
 
 			/**
 			 * 地面に敷く半透明の円 (StaticMesh::ShaderType::GroundDisc) で描くようにする。

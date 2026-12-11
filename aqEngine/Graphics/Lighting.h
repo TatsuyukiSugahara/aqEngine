@@ -20,6 +20,7 @@ namespace aq
 			MatFlag_HasSplatMap   = 1u << 4,  // t0=splatmap, t1-t3=layers
 			MatFlag_NoDecal       = 1u << 5,  // セットでデカール非対象 (既定 0 = 受ける)
 			MatFlag_OccluderFade  = 1u << 6,  // 注目点とカメラの間にあるとき透かす (遮る物の透過設計.md)
+			MatFlag_Toon          = 1u << 7,  // 直接光の陰を段に分ける (トゥーン設計.md)
 			MatFlag_User0         = 1u << 16,
 		};
 
@@ -33,6 +34,7 @@ namespace aq
 			PBRFlag_HasSplatMap          = 1u << 4,  // Terrain 専用
 			PBRFlag_NoDecal              = 1u << 5,  // セットでデカール非対象 (既定 0 = 受ける)
 			PBRFlag_OccluderFade         = 1u << 6,  // 注目点とカメラの間にあるとき透かす (遮る物の透過設計.md)
+			PBRFlag_Toon                 = 1u << 7,  // 直接光の陰を段に分ける (トゥーン設計.md)
 		};
 
 		// GPU レイアウト: HLSL LightingCB の各構造体と完全一致させる
@@ -74,6 +76,8 @@ namespace aq
 			math::Vector4    occluderFocus         = { 0.0f, 0.0f, 0.0f, 1.0f };
 			/** 遮る物の透過の値 (x = 有効なら 1、y = minOpacity、z = edgeSoftness [m]、w = focusMargin [m]) */
 			math::Vector4    occluderParams        = { 0.0f, 0.25f, 0.4f, 0.6f };
+			/** トゥーンの段の値 (x = threshold、y = softness、z = shadowTone、w = 未使用)。トゥーン設計.md */
+			math::Vector4    toonParams            = { 0.3f, 0.04f, 0.35f, 0.0f };
 		};
 
 		// float3 の cameraPosition が 16B 境界(432B)で終わるので、続く float4 は HLSL と同じ位置に置かれる
@@ -81,7 +85,9 @@ namespace aq
 		              "LightingData layout mismatch: occluderFocus must be at offset 432");
 		static_assert(offsetof(LightingData, occluderParams) == 448,
 		              "LightingData layout mismatch: occluderParams must be at offset 448");
-		static_assert(sizeof(LightingData) == 464,
+		static_assert(offsetof(LightingData, toonParams) == 464,
+		              "LightingData layout mismatch: toonParams must be at offset 464");
+		static_assert(sizeof(LightingData) == 480,
 		              "LightingData size mismatch with HLSL LightingCB");
 
 		// sizeof が HLSL MaterialCB と一致している必要がある

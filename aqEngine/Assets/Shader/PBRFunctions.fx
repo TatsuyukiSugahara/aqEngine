@@ -179,3 +179,48 @@ float3 ComputePBRLighting(float3 worldPos, float3 N,
 
     return color + preScaledEmissive;
 }
+
+// トゥーン(陰を 2 段に分ける)の直接光。設計書/トゥーン設計.md §2・§3。
+// 段 = smoothstep(threshold ± softness, N·L) × smoothstep(0.5 ± softness, 影)。陰の側にも shadowTone の割合の光が当たる。
+// 拡散だけ(鏡面・金属の扱いは無し)。点光源は段にした N·L に減衰を掛ける。
+// ライトの回し方・影の配列・点光源の範囲の判定は ComputePBRLighting と同じ。
+// environment / preScaledEmissive は ComputePBRLighting と同じ意味(環境光を先に足す)。
+float3 ComputeToonLighting(float3 worldPos, float3 N,
+                           float3 baseColor,
+                           float3 preScaledEmissive,
+                           float4 dirShadow,
+                           float3 environment)
+{
+    const float threshold  = toonParams.x;
+    const float softness   = toonParams.y;
+    const float shadowTone = toonParams.z;
+    const float3 diffuse   = baseColor / PBR_PI;
+
+    float3 color = environment;
+
+    float dirShadowArr[4] = { dirShadow.x, dirShadow.y, dirShadow.z, dirShadow.w };
+    for (uint di = 0; di < directionalLightCount; ++di)
+    {
+        float3 L    = normalize(-directionals[di].direction);
+        float  band = smoothstep(threshold - softness, threshold + softness, dot(N, L))
+                    * smoothstep(0.5 - softness, 0.5 + softness, dirShadowArr[di]);
+        color += diffuse * lerp(shadowTone, 1.0, band)
+                 * directionals[di].color * directionals[di].intensity;
+    }
+
+    for (uint i = 0; i < pointLightCount; ++i)
+    {
+        float3 delta = pointLights[i].position - worldPos;
+        float  dist  = length(delta);
+        if (dist < pointLights[i].range)
+        {
+            float3 L    = delta / max(dist, 1e-5);
+            float  band = smoothstep(threshold - softness, threshold + softness, dot(N, L));
+            color += diffuse * lerp(shadowTone, 1.0, band)
+                     * pointLights[i].color * pointLights[i].intensity
+                     * PBR_Attenuation(dist, pointLights[i].range);
+        }
+    }
+
+    return color + preScaledEmissive;
+}

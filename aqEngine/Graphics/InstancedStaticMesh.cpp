@@ -53,7 +53,7 @@ namespace aq
 			static constexpr float DEFAULT_PBR_SPECULAR  = 0.5f;
 
 			// SetMaterialFlag で立てられるフラグ。
-			static constexpr uint32_t ALLOWED_PBR_FLAGS = PBRFlag_ReceiveShadow | PBRFlag_NoDecal | PBRFlag_OccluderFade;
+			static constexpr uint32_t ALLOWED_PBR_FLAGS = PBRFlag_ReceiveShadow | PBRFlag_NoDecal | PBRFlag_OccluderFade | PBRFlag_Toon;
 
 
 			std::shared_ptr<ISamplerState> CreateWrapSampler()

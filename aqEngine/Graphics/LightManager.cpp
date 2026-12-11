@@ -9,6 +9,8 @@ namespace aq
 		{
 			static constexpr float OCCLUDER_MIN_RADIUS        = 0.05f;
 			static constexpr float OCCLUDER_MIN_EDGE_SOFTNESS = 0.01f;
+			static constexpr float TOON_MIN_SOFTNESS          = 0.001f;
+			static constexpr float TOON_MAX_SOFTNESS          = 0.5f;
 		}
 
 
@@ -125,6 +127,32 @@ namespace aq
 			data_.occluderParams.y = minOpacity;
 			data_.occluderParams.z = edgeSoftness;
 			data_.occluderParams.w = focusMargin;
+		}
+
+
+		void LightManager::SetToonParams(float threshold, float softness, float shadowTone)
+		{
+			if (!(threshold >= -1.0f && threshold <= 1.0f))   // NaN も丸める
+			{
+				const float clamped = (threshold > 1.0f) ? 1.0f : -1.0f;
+				aq::StartupMarkf("[LightManager] SetToonParams: threshold %f を %f に丸めました", threshold, clamped);
+				threshold = clamped;
+			}
+			if (!(softness >= TOON_MIN_SOFTNESS && softness <= TOON_MAX_SOFTNESS))
+			{
+				const float clamped = (softness > TOON_MAX_SOFTNESS) ? TOON_MAX_SOFTNESS : TOON_MIN_SOFTNESS;
+				aq::StartupMarkf("[LightManager] SetToonParams: softness %f を %f に丸めました", softness, clamped);
+				softness = clamped;
+			}
+			if (!(shadowTone >= 0.0f && shadowTone <= 1.0f))
+			{
+				const float clamped = (shadowTone > 1.0f) ? 1.0f : 0.0f;
+				aq::StartupMarkf("[LightManager] SetToonParams: shadowTone %f を %f に丸めました", shadowTone, clamped);
+				shadowTone = clamped;
+			}
+			data_.toonParams.x = threshold;
+			data_.toonParams.y = softness;
+			data_.toonParams.z = shadowTone;
 		}
 	}
 }

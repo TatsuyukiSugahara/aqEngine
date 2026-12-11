@@ -1,5 +1,6 @@
 #include "PBRFunctions.fx"
 #include "ShadowSampling.fx"
+#include "PixelTag.h"
 
 // Disney Principled BRDF ディファードライティングパス。
 // GBuffer レイアウト（PBRGBuffer.fx / SkeletalPBRGBuffer.fx / TerrainPBRGBuffer.fx と一致）:
@@ -67,6 +68,7 @@ struct PBRSurface
     float  specular;
     float3 preScaledEmissive;
     float4 dirShadow;
+    bool   isToon;   // トゥーンの画素(PixelTag の +8。ComputeToonLighting で直接光を求める)
 };
 
 // GBuffer 読み取りと影。空背景の画素はここで clip する。
@@ -79,12 +81,10 @@ PBRSurface LoadSurface(float4 svPos)
     float4 g2 = gbuffer2.Load(int3(coord, 0));
     float4 g3 = gbuffer3.Load(int3(coord, 0));
 
-    // pixelTag が 0.5 未満なら空背景ピクセル → 描画しない
-    float pixelTag = g3.a;
-    clip(pixelTag - 0.5);
-
-    // +4 はデカール非対象マーカー。シャドウ判定では下位値 (1/2) に戻す。
-    float shadowTag = (pixelTag >= 4.5) ? (pixelTag - 4.0) : pixelTag;
+    // pixelTag(ビットの組。PixelTag.h)が 0 なら空背景ピクセル → 描画しない
+    uint pixelTag = PixelTag_Decode(g3.a);
+    if (PixelTag_IsBackground(pixelTag))
+        clip(-1.0);
 
     PBRSurface surf;
     surf.baseColor         = g0.rgb;
@@ -94,9 +94,10 @@ PBRSurface LoadSurface(float4 svPos)
     surf.worldPos          = g2.xyz;
     surf.specular          = g2.w;
     surf.preScaledEmissive = g3.rgb;
+    surf.isToon            = PixelTag_IsToon(pixelTag);
 
     surf.dirShadow = float4(1.0, 1.0, 1.0, 1.0);
-    if (shadowTag >= 1.5)
+    if (PixelTag_ReceivesShadow(pixelTag))
     {
         if (directionalLightCount > 0) surf.dirShadow.x = SampleShadowForLight(surf.worldPos, 0);
         if (directionalLightCount > 1) surf.dirShadow.y = SampleShadowForLight(surf.worldPos, 1);
@@ -114,9 +115,14 @@ float4 PSMain(VSOutput input) : SV_TARGET
     // ★この式は SSAOComposite.fx の PSMain と一致させること（SSAO が同じ式で差し引く。設計書/SSAO設計.md §0.2）
     float3 environment = ambient.color * ambient.intensity * surf.baseColor * (1.0 - surf.metallic);
 
-    float3 lit = ComputePBRLighting(surf.worldPos, surf.N, surf.baseColor, surf.metallic,
-                                    surf.roughness, surf.specular, surf.preScaledEmissive,
-                                    surf.dirShadow, environment);
+    float3 lit;
+    if (surf.isToon)
+        lit = ComputeToonLighting(surf.worldPos, surf.N, surf.baseColor, surf.preScaledEmissive,
+                                  surf.dirShadow, environment);
+    else
+        lit = ComputePBRLighting(surf.worldPos, surf.N, surf.baseColor, surf.metallic,
+                                 surf.roughness, surf.specular, surf.preScaledEmissive,
+                                 surf.dirShadow, environment);
 
     return float4(lit, 1.0);
 }
@@ -132,9 +138,14 @@ float4 PSMainIBL(VSOutput input) : SV_TARGET
                                  gIblIrradiance, gIblSpecular, gIblBrdfLut, gIblSampler,
                                  iblSpecularMaxMip, iblIntensity);
 
-    float3 lit = ComputePBRLighting(surf.worldPos, surf.N, surf.baseColor, surf.metallic,
-                                    surf.roughness, surf.specular, surf.preScaledEmissive,
-                                    surf.dirShadow, environment);
+    float3 lit;
+    if (surf.isToon)
+        lit = ComputeToonLighting(surf.worldPos, surf.N, surf.baseColor, surf.preScaledEmissive,
+                                  surf.dirShadow, environment);
+    else
+        lit = ComputePBRLighting(surf.worldPos, surf.N, surf.baseColor, surf.metallic,
+                                 surf.roughness, surf.specular, surf.preScaledEmissive,
+                                 surf.dirShadow, environment);
 
     return float4(lit, 1.0);
 }
