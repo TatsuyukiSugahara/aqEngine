@@ -154,6 +154,7 @@ namespace aq
 			// (無効な RT を渡すと FullscreenComputeCommand が描画ごと飛ばす)。
 			const bool useTag = toonOnly_ && tagRT_.IsValid();
 			cb.toonOnly       = useTag ? 1u : 0u;
+			if (!enabled_) { cb.intensity = 0.0f; }   // 線を消す。濃さ 0 なら出力は入力の写しになる
 			if (toonOnly_ && !useTag && !toonOnlyWarned_) {
 				toonOnlyWarned_ = true;
 				aq::StartupMark("[pipeline] OutlinePass: GBuffer3 が無いのでトゥーンだけの形は無効");
@@ -175,12 +176,16 @@ namespace aq
 		void OutlinePass::RenderContent()
 		{
 			if (!active_) {
-				ImGui::TextDisabled("GBuffer1 が無いので無効(フォワードのみの列)");
+				ImGui::TextDisabled("Disabled (no GBuffer1)");   // ImGui のフォントに日本語が無いので英語で書く
 				return;
 			}
 
+			bool enabled = enabled_;
+			if (ImGui::Checkbox("Enabled##outline", &enabled)) { enabled_ = enabled; }
+
+			// オフにすると、すべての物の角に線が出る(元の輪郭線)
 			bool toonOnly = toonOnly_;
-			if (ImGui::Checkbox("Toon Only##outline", &toonOnly)) { toonOnly_ = toonOnly; }
+			if (ImGui::Checkbox("Toon objects only##outline", &toonOnly)) { toonOnly_ = toonOnly; }
 
 			float color[3] = { params_.color.x, params_.color.y, params_.color.z };
 			if (ImGui::ColorEdit3("Color##outline", color)) { params_.color = math::Vector3(color[0], color[1], color[2]); }
@@ -189,7 +194,7 @@ namespace aq
 
 			// 1 - dot(n0, n1) は 0〜2。2 にすると折り目の線は出ない(外形だけになる)
 			ImGui::SliderFloat("Threshold (1 - N.N)##outline", &params_.threshold, 0.01f, 2.0f, "%.3f");
-			ImGui::TextDisabled("Threshold 2.0 = 折り目の線なし(外形だけ)");
+			ImGui::TextDisabled("Threshold 2.0 = silhouette only (no crease lines)");
 
 			int thickness = static_cast<int>(params_.thickness);
 			if (ImGui::SliderInt("Thickness (px)##outline", &thickness, 1, 6)) { params_.thickness = static_cast<int32_t>(thickness); }

@@ -83,6 +83,8 @@ namespace aq
 
 			/** トゥーンだけの形の要求(SetToonOnly)。実際に使うかは Build が GBuffer3 の有無で決める */
 			bool toonOnly_ = false;
+			/** 線を引くか。false の間は濃さ 0 で通し、直前の色をそのまま出力へ写す(出力 RT を毎フレーム書くため) */
+			bool enabled_ = true;
 			/** toonOnly_ なのに GBuffer3 が無い旨のログを出したか(1 回だけ) */
 			bool toonOnlyWarned_ = false;
 
@@ -132,12 +134,15 @@ namespace aq
 			 * 線をトゥーンの物の外形とトゥーンどうしの折り目だけにする。GBuffer3 が無い列では無視される。
 			 */
 			inline void SetToonOnly(const bool toonOnly)       { toonOnly_ = toonOnly; }
+			/** 線を引くか(既定 true)。false でも出力は直前の色の写しになる(列から外さずに線だけ消せる) */
+			inline void SetEnabled(const bool enabled)         { enabled_ = enabled; }
 
 			inline const math::Vector3& GetColor() const { return params_.color; }
 			inline float GetIntensity()            const { return params_.intensity; }
 			inline float GetThreshold()            const { return params_.threshold; }
 			inline int32_t GetThickness()          const { return params_.thickness; }
 			inline bool IsToonOnly()               const { return toonOnly_; }
+			inline bool IsEnabled()                const { return enabled_; }
 
 
 			/**
