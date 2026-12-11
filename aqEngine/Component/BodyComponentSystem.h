@@ -177,6 +177,7 @@ namespace aq
 			std::string modelPath_;
 			std::string texturePath_;
 			std::string metallicRoughnessPath_;
+			std::string normalMapPath_;   // 空ならモデルの材質の法線マップ(mat.normal)を使う
 			aq::math::Matrix4x4 modelLocalMatrix_;
 			aq::math::Vector3   modelRotationEuler_ = aq::math::Vector3(0.0f, 0.0f, 0.0f); // モデル向き補正(度,XYZ)
 			bool textureLoadRequested_;
@@ -207,6 +208,8 @@ namespace aq
 			void SetShaderType(aq::graphics::StaticMesh::ShaderType type) { shaderType_ = type; }
 			/** PBR 専用。SetShaderType(PBRLit) の後、SetModelPath() の前に呼ぶこと。 */
 			void SetMetallicRoughnessPath(const char* path) { metallicRoughnessPath_ = path ? path : ""; }
+			/** 法線マップのパス(t1)。SetModelPath() の前に呼ぶこと。指定があればモデルの材質の法線マップより優先する。 */
+			void SetNormalMapPath(const char* path) { normalMapPath_ = path ? path : ""; }
 
 
 		public:

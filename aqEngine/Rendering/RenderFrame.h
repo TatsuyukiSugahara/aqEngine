@@ -167,6 +167,10 @@ namespace aq
 			std::shared_ptr<graphics::IShader>       gbufferPS;   // G-Buffer 用 PS(null = G-Buffer に書かない)
 			std::shared_ptr<graphics::IShader>       shadowVS;    // 影用 VS(ShadowDepthInstanced.fx。null = 影を落とさない)
 			graphics::PBRMaterialCBData              materialCB;  // b2(G-Buffer の経路のみ)
+			// 法線マップ・metallic/roughness マップ(G-Buffer の経路のみ・任意。インスタンス描画のライティング設計.md §9)。
+			// 読み終わったマップだけが載り、載ったときだけ materialCB に PBRFlag_HasNormal / PBRFlag_HasMetallicRoughness が立つ
+			std::shared_ptr<graphics::IShaderResourceView> normalMap;              // 法線マップ(t1。RG = 接線空間の xy)
+			std::shared_ptr<graphics::IShaderResourceView> metallicRoughnessMap;   // metallic/roughness マップ(t2。R = metallic・G = roughness)
 			bool                                     castShadow = false;   // shadowVS と両方そろったときだけ影を落とす
 		};
 

@@ -10,11 +10,12 @@
 //   GBuffer2: worldPos.xyz + specular(F0 scale)
 //   GBuffer3: emissive*scale + pixelTag
 //
-// 法線マップ・metallic/roughness マップ・emissive マップは持たない(t1〜t3 は束ねないので読まない)。
+// 法線マップ(t1)・metallic/roughness マップ(t2)は PBRGBuffer.fx と同じ分岐で読む(インスタンス描画のライティング設計.md §9)。
+// フラグ(PBR_HasNormalMap / PBR_HasMetallicRoughness)は、マップを読み終えて束ねたときだけ C++ 側が立てる。
+// emissive マップは持たない(t3 は束ねないので読まない)。
 //
 // **VS は slot0 の全属性(位置・法線・UV・接線)と slot1 の全属性(I_WORLD0..3・I_COLOR)を必ず使う**。
 // DXC は使わない頂点入力を消して残りを詰めるため、途中の属性を使わないとオフセットがずれる(Mac移植設計.md §8-17)。
-// 接線は PS で使わないが、そのために出力へ写している。
 
 struct VSInput
 {
@@ -36,7 +37,8 @@ struct PSInput
     float3 N        : TEXCOORD1;
     float2 uv       : TEXCOORD2;
     float4 color    : TEXCOORD3;
-    float4 tangent  : TEXCOORD4;   // 未使用(入力を詰められないよう VS で使うためだけに写す)
+    float3 T        : TEXCOORD4;   // world 空間の接線(u が増える向き)
+    float3 B        : TEXCOORD5;   // world 空間の従接線(v が増える向き。cross(N, T) × tangent.w)
 };
 
 struct PSOutput
@@ -54,8 +56,10 @@ cbuffer PerDrawCB : register(b0)
     float4x4 projection;
 };
 
-Texture2D    baseColorTex : register(t0);   // アルベド(無いメッシュは 1x1 の白)
-SamplerState samp         : register(s0);
+Texture2D    baseColorTex         : register(t0);   // アルベド(無いメッシュは 1x1 の白)
+Texture2D    normalTex            : register(t1);   // 法線マップ(PBR_HasNormalMap のときだけ読む)
+Texture2D    metallicRoughnessTex : register(t2);   // R=metallic, G=roughness(PBR_HasMetallicRoughness のときだけ読む)
+SamplerState samp                 : register(s0);
 
 PSInput VSMain(VSInput input)
 {
@@ -64,12 +68,29 @@ PSInput VSMain(VSInput input)
     float4 worldPos = mul(iworld, float4(input.position, 1.0));
     o.worldPos = worldPos.xyz;
     o.svPos    = mul(projection, mul(view, worldPos));
-    // 一様スケール前提で法線を world 空間へ(InstancedSimple.fx / PBRGBuffer.fx と同じ扱い)
-    o.N        = normalize(mul((float3x3)iworld, input.normal));
+    // 一様スケール前提で法線・接線を world 空間へ(InstancedSimple.fx / PBRGBuffer.fx と同じ扱い)
+    float3 wN    = normalize(mul((float3x3)iworld, input.normal));
+    float3 wTraw = mul((float3x3)iworld, input.tangent.xyz);
+    float3 wT    = (dot(wTraw, wTraw) > 0.0001) ? normalize(wTraw) : float3(1.0, 0.0, 0.0);
+    o.N        = wN;
+    o.T        = wT;
+    o.B        = cross(wN, wT) * input.tangent.w;
     o.uv       = input.uv;
     o.color    = input.iColor;
-    o.tangent  = input.tangent;
     return o;
+}
+
+float3 DecodeNM(float2 rg)
+{
+    float3 n;
+    n.xy = rg * 2.0 - 1.0;
+    n.z  = sqrt(saturate(1.0 - dot(n.xy, n.xy)));
+    return n;
+}
+
+float3 TBNToWorld(float3 tN, float3 T, float3 B, float3 N)
+{
+    return normalize(tN.x * T + tN.y * B + tN.z * N);
 }
 
 PSOutput PSMain(PSInput input)
@@ -81,12 +102,29 @@ PSOutput PSMain(PSInput input)
     // 基本色 = アルベド × インスタンスの色
     float3 baseColor = baseColorTex.Sample(samp, input.uv).rgb * input.color.rgb;
 
+    // 法線(法線マップがあれば接線空間から world へ。PBRGBuffer.fx と同じ)
+    float3 N;
+    if (PBR_HasNormalMap())
+        N = TBNToWorld(DecodeNM(normalTex.Sample(samp, input.uv).rg), input.T, input.B, input.N);
+    else
+        N = normalize(input.N);
+
+    // metallic / roughness(マップがあればマップの値。無ければ材質の定数)
+    float mat_metallic  = metallic;
+    float mat_roughness = roughness;
+    if (PBR_HasMetallicRoughness())
+    {
+        float2 mr     = metallicRoughnessTex.Sample(samp, input.uv).rg;
+        mat_metallic  = mr.r;
+        mat_roughness = mr.g;
+    }
+
     // pixelTag: 1=影なし, 2=影あり / +4=デカール非対象(PBR_EncodePixelTag 参照)
     float pixelTag = PBR_EncodePixelTagFaded(faded);
 
     PSOutput o;
-    o.gbuffer0 = float4(baseColor, metallic);
-    o.gbuffer1 = float4(normalize(input.N), roughness);
+    o.gbuffer0 = float4(baseColor, mat_metallic);
+    o.gbuffer1 = float4(N, mat_roughness);
     o.gbuffer2 = float4(input.worldPos, specular);
     o.gbuffer3 = float4(0.0, 0.0, 0.0, pixelTag);
     return o;

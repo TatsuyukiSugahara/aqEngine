@@ -93,6 +93,14 @@ namespace aq
 			PBRMaterialCBData              pbrMaterialCB_;
 			bool                           castShadow_     = true;
 
+			/**
+			 * 法線マップ・metallic/roughness マップ(InstancedPBRLit のときだけ持つ・任意。設計書 §9)。
+			 * 読み終わったものだけを描画項目に載せ、そのときだけ描画項目の材質にフラグを立てる
+			 * (pbrMaterialCB_ には立てない。SetMaterialFlag の許可も広げない)。
+			 */
+			aq::res::RefGPUResource        normalMapResource_;
+			aq::res::RefGPUResource        metallicRoughnessMapResource_;
+
 
 		public:
 			InstancedStaticMesh()  = default;
@@ -164,6 +172,19 @@ namespace aq
 
 			/** 影を落とすか(既定 true) */
 			void SetCastShadow(const bool cast);
+
+			/**
+			 * 法線マップを設定する(t1。ResourceManager で読む)。読み終わるまでは平らな面(頂点の法線)で描く。
+			 * 向きの約束は画像の x = u(右)・y = v(下)。OBJ のモデルは接線を UV から計算する(設計書 §9.2)。
+			 * InstancedPBRLit 以外ではログを出して無視する。
+			 */
+			void SetNormalMap(const char* path);
+
+			/**
+			 * metallic/roughness マップを設定する(t2。R = metallic・G = roughness。ResourceManager で読む)。
+			 * 読み終わるまでは SetPBRMaterial の定数で描く。InstancedPBRLit 以外ではログを出して無視する。
+			 */
+			void SetMetallicRoughnessMap(const char* path);
 
 
 		public:

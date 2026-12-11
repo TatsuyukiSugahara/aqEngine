@@ -213,7 +213,9 @@ namespace aq
 		{
 			if (!IsPBRLit()) { return; }
 
-			// 法線マップ等のフラグを立てると、束ねていない t1〜t3 を読む経路になるので受け付けない
+			// 法線マップ等のフラグを直接立てると、束ねていないマップを読む経路になるので受け付けない
+			// (法線・metallic/roughness のフラグは、SetNormalMap / SetMetallicRoughnessMap のマップを読み終えたときだけ
+			//  FillInstancedRenderItem が描画項目に立てる)
 			const uint32_t bit = static_cast<uint32_t>(flag);
 			if (bit == 0 || (bit & ~ALLOWED_PBR_FLAGS) != 0) {
 				aq::StartupMarkf("[InstancedStaticMesh] InstancedPBRLit で立てられないフラグ (0x%x) のため SetMaterialFlag を無視します", bit);
@@ -236,6 +238,36 @@ namespace aq
 		{
 			if (!IsPBRLit()) { return; }
 			castShadow_ = cast;
+		}
+
+
+		void InstancedStaticMesh::SetNormalMap(const char* path)
+		{
+			// G-Buffer の経路(t1 を束ねる)を持たないシェーダでは読まない
+			if (!IsPBRLit()) {
+				aq::StartupMarkf("[InstancedStaticMesh] InstancedPBRLit 以外では法線マップを使えないため SetNormalMap を無視します");
+				return;
+			}
+			if (!path || path[0] == '\0') {
+				normalMapResource_.reset();
+				return;
+			}
+			normalMapResource_ = aq::res::ResourceManager::Get().Load<aq::res::GPUResource>(path);
+		}
+
+
+		void InstancedStaticMesh::SetMetallicRoughnessMap(const char* path)
+		{
+			// G-Buffer の経路(t2 を束ねる)を持たないシェーダでは読まない
+			if (!IsPBRLit()) {
+				aq::StartupMarkf("[InstancedStaticMesh] InstancedPBRLit 以外では metallic/roughness マップを使えないため SetMetallicRoughnessMap を無視します");
+				return;
+			}
+			if (!path || path[0] == '\0') {
+				metallicRoughnessMapResource_.reset();
+				return;
+			}
+			metallicRoughnessMapResource_ = aq::res::ResourceManager::Get().Load<aq::res::GPUResource>(path);
 		}
 
 
@@ -354,6 +386,21 @@ namespace aq
 				if (!out.albedo) { out.albedo = whiteTexture_; }
 				out.materialCB = pbrMaterialCB_;
 				out.castShadow = castShadow_;
+
+				// 法線マップ・metallic/roughness マップ。読み終わったものだけを載せ、載せたときだけ
+				// 描画項目の材質にフラグを立てる(束ねないマップを読むフラグを立てない。設計書 §9.2)
+				if (normalMapResource_ && normalMapResource_->IsCompleted()) {
+					if (IShaderResourceView* srv = normalMapResource_->GetShaderResourceView()) {
+						out.normalMap = std::shared_ptr<IShaderResourceView>(normalMapResource_, srv);   // リソースを alias して寿命を繋ぐ
+						out.materialCB.flags |= PBRFlag_HasNormal;
+					}
+				}
+				if (metallicRoughnessMapResource_ && metallicRoughnessMapResource_->IsCompleted()) {
+					if (IShaderResourceView* srv = metallicRoughnessMapResource_->GetShaderResourceView()) {
+						out.metallicRoughnessMap = std::shared_ptr<IShaderResourceView>(metallicRoughnessMapResource_, srv);
+						out.materialCB.flags |= PBRFlag_HasMetallicRoughness;
+					}
+				}
 			}
 
 			// 風揺れ(草など)。時刻はゲームスレッドで採った値を受け取ってそのまま載せる。

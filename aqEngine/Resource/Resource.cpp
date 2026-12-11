@@ -1462,6 +1462,95 @@ namespace aq
 			}
 
 
+			/**
+			 * OBJ の頂点の接線を UV から計算する(インスタンス描画のライティング設計.md §9.2)。
+			 * 三角形ごとに T = ∂P/∂u・B = ∂P/∂v を出して頂点に足し、法線に直交化する。
+			 * w = sign(dot(cross(N, T), B)) なので、シェーダの B = cross(N, T) × w は「v が増える向き」になる。
+			 * UV はローダが V を反転したあと(エンジンの UV。画像の下が +v)で計算する。
+			 * 足さない三角形: どれかの頂点に vt が無い・位置の面積が 0・UV の行列式の絶対値が 1e-12 未満。
+			 * 直交化した T の長さが 1e-6 未満の頂点(足す三角形が無かった頂点を含む)は、
+			 * N に垂直な向き(N と最も直交に近い座標軸との外積)・w = 1 にする。
+			 * @param mesh        接線を書き込むメッシュ(頂点・インデックスは読み込み済み)
+			 * @param vertexHasUv 頂点ごとに vt があったか(mesh.vertics と同じ並び)
+			 */
+			void ComputeObjTangents(MeshData& mesh, const std::vector<uint8_t>& vertexHasUv)
+			{
+				static constexpr float MIN_UV_DETERMINANT = 1e-12f;   // UV の行列式の絶対値の下限
+				static constexpr float MIN_TANGENT_LENGTH = 1e-6f;    // 直交化した接線の長さの下限
+
+				const uint32_t vertexCount = static_cast<uint32_t>(mesh.vertics.size());
+				std::vector<math::Vector3> tangentSum(vertexCount, math::Vector3(0.0f, 0.0f, 0.0f));
+				std::vector<math::Vector3> bitangentSum(vertexCount, math::Vector3(0.0f, 0.0f, 0.0f));
+
+				// 三角形ごとに ∂P/∂u・∂P/∂v を出して 3 頂点に足す
+				const uint32_t indexCount = static_cast<uint32_t>(mesh.indices.size());
+				for (uint32_t i = 0; i + 2 < indexCount; i += 3) {
+					const uint32_t i0 = mesh.indices[i];
+					const uint32_t i1 = mesh.indices[i + 1];
+					const uint32_t i2 = mesh.indices[i + 2];
+					if (i0 >= vertexCount || i1 >= vertexCount || i2 >= vertexCount) { continue; }
+					if (!vertexHasUv[i0] || !vertexHasUv[i1] || !vertexHasUv[i2]) { continue; }
+
+					const graphics::VertexData& v0 = mesh.vertics[i0];
+					const graphics::VertexData& v1 = mesh.vertics[i1];
+					const graphics::VertexData& v2 = mesh.vertics[i2];
+					const math::Vector3 e1 = v1.position - v0.position;
+					const math::Vector3 e2 = v2.position - v0.position;
+
+					// 位置の面積が 0(辺の外積が 0)の三角形は足さない
+					math::Vector3 areaNormal;
+					areaNormal.Cross(e1, e2);
+					if (areaNormal.LengthSq() <= 0.0f) { continue; }
+
+					const float du1 = v1.uv.x - v0.uv.x;
+					const float dv1 = v1.uv.y - v0.uv.y;
+					const float du2 = v2.uv.x - v0.uv.x;
+					const float dv2 = v2.uv.y - v0.uv.y;
+					const float det = du1 * dv2 - dv1 * du2;
+					if (std::fabs(det) < MIN_UV_DETERMINANT) { continue; }
+
+					// e1 = T·du1 + B·dv1、e2 = T·du2 + B·dv2 を T・B について解く
+					const float invDet = 1.0f / det;
+					const math::Vector3 t = (e1 * dv2 - e2 * dv1) * invDet;
+					const math::Vector3 b = (e2 * du1 - e1 * du2) * invDet;
+					tangentSum[i0]   += t; tangentSum[i1]   += t; tangentSum[i2]   += t;
+					bitangentSum[i0] += b; bitangentSum[i1] += b; bitangentSum[i2] += b;
+				}
+
+				// 頂点ごとに法線へ直交化し、B の向きから w を決める
+				for (uint32_t v = 0; v < vertexCount; ++v) {
+					graphics::VertexData& vd = mesh.vertics[v];
+					math::Vector3 n = vd.normal;
+					if (!n.TryNormalize()) {
+						n.Set(0.0f, 1.0f, 0.0f);
+					}
+
+					math::Vector3 t = tangentSum[v] - n * n.Dot(tangentSum[v]);
+					const float tangentLength = t.Length();
+					if (tangentLength >= MIN_TANGENT_LENGTH) {
+						t = t * (1.0f / tangentLength);
+						math::Vector3 nCrossT;
+						nCrossT.Cross(n, t);
+						const float w = (nCrossT.Dot(bitangentSum[v]) < 0.0f) ? -1.0f : 1.0f;
+						vd.tangent = math::Vector4(t.x, t.y, t.z, w);
+						continue;
+					}
+
+					// 接線を作れない頂点: N と最も直交に近い座標軸(成分の絶対値が最小の軸)との外積
+					const float ax = std::fabs(n.x);
+					const float ay = std::fabs(n.y);
+					const float az = std::fabs(n.z);
+					math::Vector3 axis(0.0f, 0.0f, 1.0f);
+					if (ax <= ay && ax <= az)      { axis.Set(1.0f, 0.0f, 0.0f); }
+					else if (ay <= ax && ay <= az) { axis.Set(0.0f, 1.0f, 0.0f); }
+					math::Vector3 fallback;
+					fallback.Cross(n, axis);
+					fallback.Normalize();
+					vd.tangent = math::Vector4(fallback.x, fallback.y, fallback.z, 1.0f);
+				}
+			}
+
+
 			// Wavefront OBJ を静的メッシュとして読み込む (AqParticleExporter が書き出す
 			// パーティクルメッシュ用)。v/vt/vn/f に対応。UV は V 反転 (OBJ 左下原点 →
 			// DirectX 左上)。座標系・巻き順は Unity=DX とも左手 Y-up のためそのまま。
@@ -1487,6 +1576,8 @@ namespace aq
 
 				// "v/t/n" 組み合わせ → 出力頂点 index のキャッシュ
 				std::unordered_map<uint64_t, uint32_t> vertexCache;
+				// 出力頂点ごとに vt があったか(無い頂点の UV は (0,0) で埋めるので、接線の計算で区別する)
+				std::vector<uint8_t> vertexHasUv;
 
 				auto packKey = [](int v, int t, int n) -> uint64_t {
 					// 各 21bit (最大約200万頂点) に詰める。0 = 未指定。
@@ -1539,12 +1630,14 @@ namespace aq
 								outIndex = it->second;
 							} else {
 								graphics::VertexData vd;
+								const bool hasUv = (ti >= 1 && ti <= static_cast<int>(uvs.size()));
 								vd.position = (vi >= 1 && vi <= static_cast<int>(positions.size())) ? positions[vi - 1] : math::Vector3(0.0f, 0.0f, 0.0f);
-								vd.uv       = (ti >= 1 && ti <= static_cast<int>(uvs.size()))       ? uvs[ti - 1]       : math::Vector2(0.0f, 0.0f);
+								vd.uv       = hasUv ? uvs[ti - 1] : math::Vector2(0.0f, 0.0f);
 								vd.normal   = (ni >= 1 && ni <= static_cast<int>(normals.size()))   ? normals[ni - 1]   : math::Vector3(0.0f, 1.0f, 0.0f);
-								vd.tangent  = math::Vector4(1.0f, 0.0f, 0.0f, 1.0f);
+								vd.tangent  = math::Vector4(1.0f, 0.0f, 0.0f, 1.0f);   // 読み終えてから ComputeObjTangents で計算する
 								outIndex = static_cast<uint32_t>(outMesh.vertics.size());
 								outMesh.vertics.push_back(vd);
+								vertexHasUv.push_back(hasUv ? 1 : 0);
 								vertexCache.emplace(key, outIndex);
 							}
 							faceIndices.push_back(outIndex);
@@ -1557,6 +1650,9 @@ namespace aq
 						}
 					}
 				}
+
+				// 接線を UV から計算する(法線マップ用。インスタンス描画のライティング設計.md §9.2)
+				ComputeObjTangents(outMesh, vertexHasUv);
 
 				return !outMesh.vertics.empty() && !outMesh.indices.empty();
 			}

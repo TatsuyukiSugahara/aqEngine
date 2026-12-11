@@ -484,8 +484,10 @@ namespace aq
 						if (!albedoPath.empty())
 							gpuResources_[static_cast<uint32_t>(Slot::Albedo)] = rm.Load<aq::res::GPUResource>(albedoPath.c_str());
 
-						if (!mat.normal.empty())
-							gpuResources_[static_cast<uint32_t>(Slot::Normal)] = rm.Load<aq::res::GPUResource>(mat.normal.c_str());
+						// 法線マップ: SetNormalMapPath で指定があればそちらを優先(SetTexture が MatFlag_HasNormal を立てる)
+						const std::string& normalPath = normalMapPath_.empty() ? mat.normal : normalMapPath_;
+						if (!normalPath.empty())
+							gpuResources_[static_cast<uint32_t>(Slot::Normal)] = rm.Load<aq::res::GPUResource>(normalPath.c_str());
 
 						// slot 2: PBR は metallicRoughness、forward は specular
 						const bool isPBR = shaderType_ == aq::graphics::StaticMesh::ShaderType::PBRLit ||

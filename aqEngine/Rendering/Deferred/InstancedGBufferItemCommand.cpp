@@ -52,11 +52,22 @@ namespace aq
 				ctx.PSSetConstantBuffer(2, *matCB);
 			}
 
-			// t0: アルベド(無いメッシュは収集側で 1x1 の白を差している)。t1〜t3 は読まないので外す
+			// t0: アルベド(無いメッシュは収集側で 1x1 の白を差している)
 			if (item_.albedo) { ctx.PSSetShaderResource(0, *item_.albedo); }
 			else              { ctx.PSUnsetShaderResource(0); }
+
+			// t1: 法線マップ・t2: metallic/roughness マップ。読み終わったマップだけが載り、そのとき材質のフラグも
+			// 立っている(インスタンス描画のライティング設計.md §9)。無ければ外す
+			constexpr uint32_t NORMAL_SLOT = static_cast<uint32_t>(TextureSlot::Normal);
+			constexpr uint32_t MR_SLOT     = static_cast<uint32_t>(TextureSlot::MetallicRoughness);
+			if (item_.normalMap) { ctx.PSSetShaderResource(NORMAL_SLOT, *item_.normalMap); }
+			else                 { ctx.PSUnsetShaderResource(NORMAL_SLOT); }
+			if (item_.metallicRoughnessMap) { ctx.PSSetShaderResource(MR_SLOT, *item_.metallicRoughnessMap); }
+			else                            { ctx.PSUnsetShaderResource(MR_SLOT); }
+
+			// t3 以降(emissive)は読まないので外す
 			constexpr uint32_t SLOT_COUNT = static_cast<uint32_t>(TextureSlot::Count);
-			for (uint32_t slot = 1; slot < SLOT_COUNT; ++slot) {
+			for (uint32_t slot = static_cast<uint32_t>(TextureSlot::Emissive); slot < SLOT_COUNT; ++slot) {
 				ctx.PSUnsetShaderResource(slot);
 			}
 
