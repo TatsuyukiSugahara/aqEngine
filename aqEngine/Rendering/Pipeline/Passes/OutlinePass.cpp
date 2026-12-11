@@ -1,6 +1,9 @@
 #include "aq.h"
 #include "OutlinePass.h"
 #include "Rendering/Pipeline/FullscreenComputeCommand.h"
+#ifdef AQ_DEBUG_IMGUI
+#include <imgui/imgui.h>
+#endif
 
 
 namespace aq
@@ -166,5 +169,31 @@ namespace aq
 			// 後続の UI が描けるように出力を RTV として戻す(契約 2)。
 			outList.Enqueue<SetRenderTargetCommand>(outputRT_);
 		}
+
+
+#ifdef AQ_DEBUG_IMGUI
+		void OutlinePass::RenderContent()
+		{
+			if (!active_) {
+				ImGui::TextDisabled("GBuffer1 が無いので無効(フォワードのみの列)");
+				return;
+			}
+
+			bool toonOnly = toonOnly_;
+			if (ImGui::Checkbox("Toon Only##outline", &toonOnly)) { toonOnly_ = toonOnly; }
+
+			float color[3] = { params_.color.x, params_.color.y, params_.color.z };
+			if (ImGui::ColorEdit3("Color##outline", color)) { params_.color = math::Vector3(color[0], color[1], color[2]); }
+
+			ImGui::SliderFloat("Intensity##outline", &params_.intensity, 0.0f, 1.0f, "%.2f");
+
+			// 1 - dot(n0, n1) は 0〜2。2 にすると折り目の線は出ない(外形だけになる)
+			ImGui::SliderFloat("Threshold (1 - N.N)##outline", &params_.threshold, 0.01f, 2.0f, "%.3f");
+			ImGui::TextDisabled("Threshold 2.0 = 折り目の線なし(外形だけ)");
+
+			int thickness = static_cast<int>(params_.thickness);
+			if (ImGui::SliderInt("Thickness (px)##outline", &thickness, 1, 6)) { params_.thickness = static_cast<int32_t>(thickness); }
+		}
+#endif
 	}
 }

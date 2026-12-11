@@ -4,6 +4,7 @@
 #include "Graphics/IShader.h"
 #include "Graphics/IBuffer.h"
 #include "Math/Vector.h"
+#include "Core/IDebugRenderable.h"
 
 
 namespace aq
@@ -32,10 +33,12 @@ namespace aq
 		 *   outline->SetToonOnly(true);   // トゥーンの物の外形とトゥーンどうしの折り目だけ(設計書/トゥーン設計.md)
 		 *   builder.InsertBefore<UIPass>(std::move(outline));
 		 *
-		 * 法線を書くパス(GBufferPass)が前に無い列(フォワードのみ構成)では、何もせず
+		 * デバッグ UI(AQ_DEBUG_IMGUI)では、パイプラインにこのパスがあると Rendering の「Outline」タブで値を調整できる(AppHost が配線する)。
+ *
+ * 法線を書くパス(GBufferPass)が前に無い列(フォワードのみ構成)では、何もせず
 		 * 素通しする(Setup 失敗はパイプライン全体の失敗になるため、黙って無効化する)。
 		 */
-		class OutlinePass final : public IRenderPass
+		class OutlinePass final : public IRenderPass, public IDebugRenderable
 		{
 		private:
 			/** シェーダ定数(Outline.fx の b0 と同じ並び) */
@@ -135,6 +138,16 @@ namespace aq
 			inline float GetThreshold()            const { return params_.threshold; }
 			inline int32_t GetThickness()          const { return params_.thickness; }
 			inline bool IsToonOnly()               const { return toonOnly_; }
+
+
+			/**
+			 * IDebugRenderable(デバッグ UI。Rendering の「Outline」タブ)
+			 */
+#ifdef AQ_DEBUG_IMGUI
+		public:
+			void        RenderContent()       override;
+			const char* GetDebugLabel() const override { return "Outline"; }
+#endif
 		};
 	}
 }
