@@ -77,6 +77,24 @@ namespace aq
 				if (ImGui::SliderFloat("Global Scale##spec", &scale, 0.0f, 5.0f, "%.2f"))
 					lm.SetGlobalSpecularScale(scale);
 			}
+
+			ImGui::Spacing();
+
+			// ---- Toon (トゥーン設計.md) ----------------------------------------
+			// トゥーンの物 (PBRFlag_Toon) の陰の段。範囲は SetToonParams の丸めと同じ
+			if (ImGui::CollapsingHeader("Toon", ImGuiTreeNodeFlags_DefaultOpen))
+			{
+				const math::Vector4& toon = lm.GetLightingData().toonParams;
+				float threshold  = toon.x;
+				float softness   = toon.y;
+				float shadowTone = toon.z;
+				bool  changed    = false;
+				changed |= ImGui::SliderFloat("Threshold (N.L)##toon", &threshold, -1.0f, 1.0f, "%.3f");
+				changed |= ImGui::SliderFloat("Softness##toon", &softness, 0.001f, 0.5f, "%.3f");
+				changed |= ImGui::SliderFloat("Shadow Tone##toon", &shadowTone, 0.0f, 1.0f, "%.3f");
+				if (changed)
+					lm.SetToonParams(threshold, softness, shadowTone);
+			}
 		}
 	}
 }
