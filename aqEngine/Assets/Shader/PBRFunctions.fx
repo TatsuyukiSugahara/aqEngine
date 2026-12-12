@@ -182,11 +182,15 @@ float3 ComputePBRLighting(float3 worldPos, float3 N,
 
 // トゥーン(陰を 2 段に分ける)の直接光。設計書/トゥーン設計.md §2・§3。
 // 段 = smoothstep(threshold ± softness, N·L) × smoothstep(0.5 ± softness, 影)。陰の側にも shadowTone の割合の光が当たる。
-// 拡散だけ(鏡面・金属の扱いは無し)。点光源は段にした N·L に減衰を掛ける。
+// 段の N·L は lerp(段, saturate(N·L), detailMix) で法線の凹凸を少し戻す(detailMix = toonParams.w。§8)。
+// 金属のハイライト(§8): intensity > 0 かつ metallic > 0 の画素だけ、N·L > 0 かつ N·V > 0 のライトに硬いハイライトを足す。
+// 点光源は段にした N·L に減衰を掛ける。
 // ライトの回し方・影の配列・点光源の範囲の判定は ComputePBRLighting と同じ。
 // environment / preScaledEmissive は ComputePBRLighting と同じ意味(環境光を先に足す)。
 float3 ComputeToonLighting(float3 worldPos, float3 N,
                            float3 baseColor,
+                           float  metallic,
+                           float  roughness,
                            float3 preScaledEmissive,
                            float4 dirShadow,
                            float3 environment)
@@ -194,18 +198,39 @@ float3 ComputeToonLighting(float3 worldPos, float3 N,
     const float threshold  = toonParams.x;
     const float softness   = toonParams.y;
     const float shadowTone = toonParams.z;
+    const float detailMix  = toonParams.w;
+    const float hThreshold = toonHighlight.x;
+    const float hSoftness  = toonHighlight.y;
+    const float hIntensity = toonHighlight.z;
+    const float whiteMix   = toonHighlight.w;
     const float3 diffuse   = baseColor / PBR_PI;
+
+    // 金属のハイライト(intensity > 0 かつ metallic > 0 の画素だけ)
+    const bool   useHighlight = (hIntensity > 0.0) && (metallic > 0.0);
+    const float3 V            = normalize(cameraPosition - worldPos);
+    const float  shininess    = exp2(1.0 + 10.0 * (1.0 - roughness));
+    const float3 specColor    = lerp(baseColor, float3(1.0, 1.0, 1.0), whiteMix) * metallic * hIntensity;
+    const bool   facingView   = dot(N, V) > 0.0;
 
     float3 color = environment;
 
     float dirShadowArr[4] = { dirShadow.x, dirShadow.y, dirShadow.z, dirShadow.w };
     for (uint di = 0; di < directionalLightCount; ++di)
     {
-        float3 L    = normalize(-directionals[di].direction);
-        float  band = smoothstep(threshold - softness, threshold + softness, dot(N, L))
-                    * smoothstep(0.5 - softness, 0.5 + softness, dirShadowArr[di]);
-        color += diffuse * lerp(shadowTone, 1.0, band)
-                 * directionals[di].color * directionals[di].intensity;
+        float3 L       = normalize(-directionals[di].direction);
+        float  nl      = dot(N, L);
+        float  litBand = lerp(smoothstep(threshold - softness, threshold + softness, nl), saturate(nl), detailMix)
+                       * smoothstep(0.5 - softness, 0.5 + softness, dirShadowArr[di]);
+        float3 light   = directionals[di].color * directionals[di].intensity;
+        color += diffuse * lerp(shadowTone, 1.0, litBand) * light;
+
+        float3 LV = L + V;
+        if (useHighlight && nl > 0.0 && facingView && dot(LV, LV) >= 1e-8)
+        {
+            float hl = pow(saturate(dot(N, normalize(LV))), shininess);
+            float hb = smoothstep(hThreshold - hSoftness, hThreshold + hSoftness, hl) * litBand;
+            color += specColor * hb * light;
+        }
     }
 
     for (uint i = 0; i < pointLightCount; ++i)
@@ -214,11 +239,20 @@ float3 ComputeToonLighting(float3 worldPos, float3 N,
         float  dist  = length(delta);
         if (dist < pointLights[i].range)
         {
-            float3 L    = delta / max(dist, 1e-5);
-            float  band = smoothstep(threshold - softness, threshold + softness, dot(N, L));
-            color += diffuse * lerp(shadowTone, 1.0, band)
-                     * pointLights[i].color * pointLights[i].intensity
-                     * PBR_Attenuation(dist, pointLights[i].range);
+            float3 L       = delta / max(dist, 1e-5);
+            float  nl      = dot(N, L);
+            float  litBand = lerp(smoothstep(threshold - softness, threshold + softness, nl), saturate(nl), detailMix);
+            float3 light   = pointLights[i].color * pointLights[i].intensity;
+            float  att     = PBR_Attenuation(dist, pointLights[i].range);
+            color += diffuse * lerp(shadowTone, 1.0, litBand) * light * att;
+
+            float3 LV = L + V;
+            if (useHighlight && nl > 0.0 && facingView && dot(LV, LV) >= 1e-8)
+            {
+                float hl = pow(saturate(dot(N, normalize(LV))), shininess);
+                float hb = smoothstep(hThreshold - hSoftness, hThreshold + hSoftness, hl) * litBand;
+                color += specColor * hb * light * att;
+            }
         }
     }
 

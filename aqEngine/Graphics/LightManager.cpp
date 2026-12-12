@@ -11,6 +11,8 @@ namespace aq
 			static constexpr float OCCLUDER_MIN_EDGE_SOFTNESS = 0.01f;
 			static constexpr float TOON_MIN_SOFTNESS          = 0.001f;
 			static constexpr float TOON_MAX_SOFTNESS          = 0.5f;
+			static constexpr float TOON_MIN_HL_THRESHOLD      = 0.05f;
+			static constexpr float TOON_MAX_HL_INTENSITY      = 16.0f;
 		}
 
 
@@ -153,6 +155,53 @@ namespace aq
 			data_.toonParams.x = threshold;
 			data_.toonParams.y = softness;
 			data_.toonParams.z = shadowTone;
+		}
+
+
+		void LightManager::SetToonDetail(float mix)
+		{
+			if (!(mix >= 0.0f && mix <= 1.0f))   // NaN も丸める
+			{
+				const float clamped = (mix > 1.0f) ? 1.0f : 0.0f;
+				aq::StartupMarkf("[LightManager] SetToonDetail: mix %f を %f に丸めました", mix, clamped);
+				mix = clamped;
+			}
+			data_.toonParams.w = mix;
+		}
+
+
+		void LightManager::SetToonHighlight(float threshold, float softness, float intensity, float whiteMix)
+		{
+			if (!(threshold >= TOON_MIN_HL_THRESHOLD && threshold <= 1.0f))   // NaN も丸める
+			{
+				const float clamped = (threshold > 1.0f) ? 1.0f : TOON_MIN_HL_THRESHOLD;
+				aq::StartupMarkf("[LightManager] SetToonHighlight: threshold %f を %f に丸めました", threshold, clamped);
+				threshold = clamped;
+			}
+			// softness の上限は、ハイライトが 0 の画素(hl = 0)で段が 0 になるように threshold 以下にする
+			const float maxSoftness = (threshold < TOON_MAX_SOFTNESS) ? threshold : TOON_MAX_SOFTNESS;
+			if (!(softness >= TOON_MIN_SOFTNESS && softness <= maxSoftness))
+			{
+				const float clamped = (softness > maxSoftness) ? maxSoftness : TOON_MIN_SOFTNESS;
+				aq::StartupMarkf("[LightManager] SetToonHighlight: softness %f を %f に丸めました", softness, clamped);
+				softness = clamped;
+			}
+			if (!(intensity >= 0.0f && intensity <= TOON_MAX_HL_INTENSITY))
+			{
+				const float clamped = (intensity > TOON_MAX_HL_INTENSITY) ? TOON_MAX_HL_INTENSITY : 0.0f;
+				aq::StartupMarkf("[LightManager] SetToonHighlight: intensity %f を %f に丸めました", intensity, clamped);
+				intensity = clamped;
+			}
+			if (!(whiteMix >= 0.0f && whiteMix <= 1.0f))
+			{
+				const float clamped = (whiteMix > 1.0f) ? 1.0f : 0.0f;
+				aq::StartupMarkf("[LightManager] SetToonHighlight: whiteMix %f を %f に丸めました", whiteMix, clamped);
+				whiteMix = clamped;
+			}
+			data_.toonHighlight.x = threshold;
+			data_.toonHighlight.y = softness;
+			data_.toonHighlight.z = intensity;
+			data_.toonHighlight.w = whiteMix;
 		}
 	}
 }

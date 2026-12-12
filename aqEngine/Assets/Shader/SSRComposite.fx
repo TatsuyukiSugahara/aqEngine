@@ -1,4 +1,5 @@
 #include "PBRFunctions.fx"
+#include "PixelTag.h"
 
 // SSR の差分合成（設計書/SSR設計.md §0.2・§1）。
 //
@@ -80,7 +81,8 @@ float4 PSMain(VSOutput input) : SV_TARGET
     // PBRLighting.fx の LoadSurface / PSMainIBL と同じ式で表面と視線を作る
     // （ライティングが足した鏡面キューブの項と同じ値を差し引くため）
     float3 baseColor = g0.rgb;
-    float  metallic  = g0.a;
+    // トゥーンの画素は metallic 0(PBRLighting.fx の LoadSurface と同じ。トゥーン設計.md §8)
+    float  metallic  = PixelTag_SurfaceMetallic(PixelTag_Decode(g3.a), g0.a);
     float3 N         = normalize(g1.xyz);
     float  roughness = g1.w;
     float3 worldPos  = g2.xyz;

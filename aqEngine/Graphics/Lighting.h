@@ -76,8 +76,10 @@ namespace aq
 			math::Vector4    occluderFocus         = { 0.0f, 0.0f, 0.0f, 1.0f };
 			/** 遮る物の透過の値 (x = 有効なら 1、y = minOpacity、z = edgeSoftness [m]、w = focusMargin [m]) */
 			math::Vector4    occluderParams        = { 0.0f, 0.25f, 0.4f, 0.6f };
-			/** トゥーンの段の値 (x = threshold、y = softness、z = shadowTone、w = 未使用)。トゥーン設計.md */
+			/** トゥーンの段の値 (x = threshold、y = softness、z = shadowTone、w = detailMix)。トゥーン設計.md */
 			math::Vector4    toonParams            = { 0.3f, 0.04f, 0.35f, 0.0f };
+			/** トゥーンの金属のハイライト (x = hThreshold、y = hSoftness、z = intensity、w = whiteMix)。トゥーン設計.md §8 */
+			math::Vector4    toonHighlight         = { 0.5f, 0.05f, 0.0f, 0.5f };
 		};
 
 		// float3 の cameraPosition が 16B 境界(432B)で終わるので、続く float4 は HLSL と同じ位置に置かれる
@@ -87,7 +89,9 @@ namespace aq
 		              "LightingData layout mismatch: occluderParams must be at offset 448");
 		static_assert(offsetof(LightingData, toonParams) == 464,
 		              "LightingData layout mismatch: toonParams must be at offset 464");
-		static_assert(sizeof(LightingData) == 480,
+		static_assert(offsetof(LightingData, toonHighlight) == 480,
+		              "LightingData layout mismatch: toonHighlight must be at offset 480");
+		static_assert(sizeof(LightingData) == 496,
 		              "LightingData size mismatch with HLSL LightingCB");
 
 		// sizeof が HLSL MaterialCB と一致している必要がある

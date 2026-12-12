@@ -44,6 +44,12 @@ bool PixelTag_IsToon(uint t)
     return (t & 8u) != 0;
 }
 
+// 環境光・SSAO・SSR に使う metallic(トゥーンの画素は 0。金属はハイライトだけで見せる。トゥーン設計.md §8)
+float PixelTag_SurfaceMetallic(uint t, float metallic)
+{
+    return PixelTag_IsToon(t) ? 0.0 : metallic;
+}
+
 // 遮る物の透過で「透かしの最中」の画素か
 bool PixelTag_IsFaded(uint t)
 {

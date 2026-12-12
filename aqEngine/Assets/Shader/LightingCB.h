@@ -41,7 +41,9 @@ cbuffer LightingCB : register(b1)
     float4           occluderFocus;   // xyz = 注目点(ワールド)、w = 半径 [m]
     float4           occluderParams;  // x = 有効なら 1、y = minOpacity、z = edgeSoftness [m]、w = focusMargin [m]
     // トゥーン(トゥーン設計.md)。464B に置かれる
-    float4           toonParams;      // x = threshold、y = softness、z = shadowTone、w = 未使用
+    float4           toonParams;      // x = threshold、y = softness、z = shadowTone、w = detailMix(法線の凹凸を混ぜる割合)
+    // トゥーンの金属のハイライト(トゥーン設計.md §8)。480B に置かれる
+    float4           toonHighlight;   // x = hThreshold、y = hSoftness、z = intensity、w = whiteMix
 };
 
 #endif // AQ_LIGHTING_CB_H

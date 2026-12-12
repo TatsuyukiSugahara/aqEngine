@@ -88,12 +88,31 @@ namespace aq
 				float threshold  = toon.x;
 				float softness   = toon.y;
 				float shadowTone = toon.z;
+				float detailMix  = toon.w;
 				bool  changed    = false;
 				changed |= ImGui::SliderFloat("Threshold (N.L)##toon", &threshold, -1.0f, 1.0f, "%.3f");
 				changed |= ImGui::SliderFloat("Softness##toon", &softness, 0.001f, 0.5f, "%.3f");
 				changed |= ImGui::SliderFloat("Shadow Tone##toon", &shadowTone, 0.0f, 1.0f, "%.3f");
 				if (changed)
 					lm.SetToonParams(threshold, softness, shadowTone);
+
+				// 法線の凹凸を混ぜる割合 (トゥーン設計.md §8)
+				if (ImGui::SliderFloat("Detail Mix##toon", &detailMix, 0.0f, 1.0f, "%.3f"))
+					lm.SetToonDetail(detailMix);
+
+				// 金属のハイライト (metallic > 0 の物だけ。範囲は SetToonHighlight の丸めと同じ)
+				const math::Vector4& hl = lm.GetLightingData().toonHighlight;
+				float hlThreshold = hl.x;
+				float hlSoftness  = hl.y;
+				float hlIntensity = hl.z;
+				float hlWhiteMix  = hl.w;
+				bool  hlChanged   = false;
+				hlChanged |= ImGui::SliderFloat("Highlight Threshold##toon", &hlThreshold, 0.05f, 1.0f, "%.3f");
+				hlChanged |= ImGui::SliderFloat("Highlight Softness##toon", &hlSoftness, 0.001f, 0.5f, "%.3f");
+				hlChanged |= ImGui::SliderFloat("Highlight Intensity##toon", &hlIntensity, 0.0f, 16.0f, "%.3f");
+				hlChanged |= ImGui::SliderFloat("Highlight White Mix##toon", &hlWhiteMix, 0.0f, 1.0f, "%.3f");
+				if (hlChanged)
+					lm.SetToonHighlight(hlThreshold, hlSoftness, hlIntensity, hlWhiteMix);
 			}
 		}
 	}

@@ -90,6 +90,17 @@ namespace aq
 			 */
 			void SetToonParams(float threshold, float softness, float shadowTone);
 
+			/**
+			 * トゥーンの法線の凹凸を混ぜる割合(toonParams.w。トゥーン設計.md §8)を設定する。[0,1] に丸める(丸めたらログを出す)。
+			 */
+			void SetToonDetail(float mix);
+
+			/**
+			 * トゥーンの金属のハイライトの値を設定する(全体で 1 組)。threshold は [0.05,1]、
+			 * softness は [0.001, min(0.5, threshold)]、intensity は [0,16]、whiteMix は [0,1] に丸める(丸めたらログを出す)。
+			 */
+			void SetToonHighlight(float threshold, float softness, float intensity, float whiteMix);
+
 			const LightingData& GetLightingData() const { return data_; }
 
 		private:

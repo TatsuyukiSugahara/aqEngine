@@ -1,4 +1,5 @@
 #include "PBRFunctions.fx"
+#include "PixelTag.h"
 
 // SSAO の差分合成（設計書/SSAO設計.md §0.2・§1）。
 //
@@ -93,7 +94,8 @@ float4 PSMain(VSOutput input) : SV_TARGET
     float4 g0 = gbuffer0.Load(int3(coord, 0));
 
     float3 baseColor = g0.rgb;
-    float  metallic  = g0.a;
+    // トゥーンの画素は metallic 0(PBRLighting.fx と同じ。トゥーン設計.md §8)
+    float  metallic  = PixelTag_SurfaceMetallic(PixelTag_Decode(g3.a), g0.a);
 
     // PBRLighting.fx の PSMain の ambient の式と一致させること（同じ並び・同じ演算順）
     float3 environment = ambient.color * ambient.intensity * baseColor * (1.0 - metallic);
@@ -122,7 +124,8 @@ float4 PSMainIBL(VSOutput input) : SV_TARGET
 
     // PBRLighting.fx の LoadSurface / PSMainIBL と同じ式で表面と視線を作る
     float3 baseColor = g0.rgb;
-    float  metallic  = g0.a;
+    // トゥーンの画素は metallic 0(PBRLighting.fx の LoadSurface と同じ。トゥーン設計.md §8)
+    float  metallic  = PixelTag_SurfaceMetallic(PixelTag_Decode(g3.a), g0.a);
     float3 N         = normalize(g1.xyz);
     float  roughness = g1.w;
     float3 worldPos  = g2.xyz;

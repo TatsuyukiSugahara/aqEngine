@@ -62,6 +62,7 @@ struct PBRSurface
 {
     float3 baseColor;
     float  metallic;
+    float  envMetallic;   // 環境光に使う metallic(トゥーンの画素は 0。PixelTag_SurfaceMetallic)
     float3 N;
     float  roughness;
     float3 worldPos;
@@ -89,6 +90,7 @@ PBRSurface LoadSurface(float4 svPos)
     PBRSurface surf;
     surf.baseColor         = g0.rgb;
     surf.metallic          = g0.a;
+    surf.envMetallic       = PixelTag_SurfaceMetallic(pixelTag, g0.a);
     surf.N                 = normalize(g1.xyz);
     surf.roughness         = g1.w;
     surf.worldPos          = g2.xyz;
@@ -113,12 +115,12 @@ float4 PSMain(VSOutput input) : SV_TARGET
 
     // 簡易 ambient（従来と同じ式・同じ演算順。出力を変えない）
     // ★この式は SSAOComposite.fx の PSMain と一致させること（SSAO が同じ式で差し引く。設計書/SSAO設計.md §0.2）
-    float3 environment = ambient.color * ambient.intensity * surf.baseColor * (1.0 - surf.metallic);
+    float3 environment = ambient.color * ambient.intensity * surf.baseColor * (1.0 - surf.envMetallic);
 
     float3 lit;
     if (surf.isToon)
-        lit = ComputeToonLighting(surf.worldPos, surf.N, surf.baseColor, surf.preScaledEmissive,
-                                  surf.dirShadow, environment);
+        lit = ComputeToonLighting(surf.worldPos, surf.N, surf.baseColor, surf.metallic, surf.roughness,
+                                  surf.preScaledEmissive, surf.dirShadow, environment);
     else
         lit = ComputePBRLighting(surf.worldPos, surf.N, surf.baseColor, surf.metallic,
                                  surf.roughness, surf.specular, surf.preScaledEmissive,
@@ -133,15 +135,15 @@ float4 PSMainIBL(VSOutput input) : SV_TARGET
 
     // IBL が AmbientLight を置き換える（二重に足さない）
     float3 V = normalize(cameraPosition - surf.worldPos);
-    float3 environment = EvalIBL(surf.N, V, surf.baseColor, surf.metallic,
+    float3 environment = EvalIBL(surf.N, V, surf.baseColor, surf.envMetallic,
                                  surf.roughness, surf.specular,
                                  gIblIrradiance, gIblSpecular, gIblBrdfLut, gIblSampler,
                                  iblSpecularMaxMip, iblIntensity);
 
     float3 lit;
     if (surf.isToon)
-        lit = ComputeToonLighting(surf.worldPos, surf.N, surf.baseColor, surf.preScaledEmissive,
-                                  surf.dirShadow, environment);
+        lit = ComputeToonLighting(surf.worldPos, surf.N, surf.baseColor, surf.metallic, surf.roughness,
+                                  surf.preScaledEmissive, surf.dirShadow, environment);
     else
         lit = ComputePBRLighting(surf.worldPos, surf.N, surf.baseColor, surf.metallic,
                                  surf.roughness, surf.specular, surf.preScaledEmissive,
