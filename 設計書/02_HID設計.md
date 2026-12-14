@@ -169,3 +169,20 @@ InputManager::Update()
 - [ ] **スレッド前提**: Mac / Android の Sink はゲームスレッド 1 本、iOS はメインスレッド 1 本でロックなし。フレーム駆動や配送スレッドを変えるときは排他を足す。
 - [ ] **将来拡張**: Phase 4 の GameInput バックエンド追加時、`IPadBackend` 追加 + `PadBackend.h` の分岐追加だけで済む構造か。UWP のキーボード/マウス(Null)の実入力化。
 - [ ] **未実装の出力**: `GameControllerPadBackend` の振動(`TODO(P4)`)、`AndroidPadBackend` の振動(JNI 要)、Android の複数パッド(index 1 以降は未接続)。
+
+## 6. Shift キー(H1。2026-12-14 追加)
+
+> 状態: 設計はユーザー承認済み(2026-12-14)。Codex のレビューは初回 + 再確認 1 回。きっかけはゲームの「キーボードで歩く」(`Game/Docs/09_見た目の改装設計.md` §12。ゲーム側リポジトリ)。
+
+- 事実: `KeyBoardType`(`HID/IKeyboardBackend.h`)は 16 個(矢印・W A S D G・Space Enter Escape・1〜4)で、Shift が無い。Mac は `CocoaInputSink::KEY_MAP`(`HID/Mac/CocoaInputSink.cpp`)、Win32 は `DirectInputKeyboardBackend.cpp` の `KEY_MAP` で、KeyBoardType と 1 対 1 に対応させている。
+  Mac の Shift は修飾キーなので keyDown / keyUp が来ず、`NSEventTypeFlagsChanged` で届く(`Platform/Mac/PlatformMac.mm`)。今は Command だけを見て `CocoaInputSink::OnModifierFlagsChanged(commandPressed)` を呼んでいる。
+- 決めたこと: `KeyBoardType` の**末尾に `Shift`** を足す(今の値を変えない)。左右の Shift をどちらも `Shift` とする。
+  - Mac: `OnModifierFlagsChanged(commandPressed, shiftPressed)` にし、Shift の状態(`NSEventModifierFlagShift`)も渡す。`KEY_MAP` は仮想キーコードで引く表なので、Shift は表に入れず、この関数で書く(表の「全要素を網羅する」の注記に例外として書く)。Command を離したときの一掃(`keyboard_ = {}`)は今のままにし、**一掃のあとで、同じ知らせの Shift の状態を `keys[Shift]` に書き戻す**(Shift を押したまま Command を離しても、Shift が消えない)。
+  - Win32: `KEY_MAP` に `{ Shift, DIK_LSHIFT }` を足し、ポーリングで `DIK_RSHIFT` も見て、どちらかが押されていれば押下にする。
+  - UWP など、ほかの環境は Null のまま(押されない)。
+- 評価(H1):
+  - [ ] 自動: Mac の Debug / Release でビルドが通る
+  - [ ] 自動: Mac で Shift を押している間だけ `KeyBoard::IsPress(Shift)` が真(評価のあいだだけゲームでログを出す)。キーの送信の道具(リポジトリの外の `mdctl`)に、修飾キーの知らせ(`flagsChanged`。Shift のフラグ付き)を送る形を足して使う。手順: Shift を押す → W を押して離す(W が効き、Shift は押されたまま)→ Shift を離す(解放)。Shift を押したまま Command を押して離しても Shift が押されたまま
+  - [ ] Windows 機の宿題: DirectInput で左右の Shift が効く。MSVC でビルドが通る
+
+- レビューの指摘と対応(2026-12-14。Codex。初回。すべて採用): 中: Shift を押したまま Command を離すと Shift が消えて戻らない → 一掃のあとで Shift の状態を書き戻す。中: 評価の道具が修飾キーの知らせを送れない → 道具に足す手順を書いた。
