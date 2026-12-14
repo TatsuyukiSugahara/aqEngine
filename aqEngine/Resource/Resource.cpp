@@ -29,6 +29,15 @@ namespace aq
 			bool LoadFbxSkeletalMesh(const std::string& filePath, SkeletalMeshData& outMesh);
 			bool LoadFbxAnimation(const std::string& filePath, const std::string& clipSelector, AnimationClipData& outClip);
 			const ufbx_matrix& FbxImportBasis();
+			template <typename TVertex>
+			void ComputeTangents(
+				std::vector<TVertex>& vertices, const std::vector<uint32_t>& indices,
+				const std::vector<uint8_t>& vertexHasUv, const std::vector<uint32_t>& vertexGroup,
+				uint32_t groupCount);
+			template <typename TVertex>
+			void ComputeFbxTangents(
+				std::vector<TVertex>& vertices, const std::vector<uint32_t>& indices,
+				const std::vector<uint32_t>& vertexMeshIndex, const std::vector<uint8_t>& vertexHasUv);
 		}
 
 		/*******************************************/
@@ -631,6 +640,10 @@ namespace aq
 				outMesh.material = {};
 
 				std::vector<uint32_t> triIndices;
+				// 接線の組を作るための、頂点ごとのメッシュの番号と UV の有無(outMesh.vertics と同じ並び)
+				std::vector<uint32_t> vertexMeshIndex;
+				std::vector<uint8_t>  vertexHasUv;
+				uint32_t meshIndex = 0;
 
 				for (size_t ni = 0; ni < scene->nodes.count; ++ni) {
 					const ufbx_node* node = scene->nodes.data[ni];
@@ -638,6 +651,7 @@ namespace aq
 						continue;
 					}
 					const ufbx_mesh* mesh = node->mesh;
+					const uint32_t currentMeshIndex = meshIndex++;
 
 					const ufbx_matrix basis = FbxImportBasis();
 					const ufbx_matrix geomToWorld = ufbx_matrix_mul(&basis, &node->geometry_to_world);
@@ -688,10 +702,12 @@ namespace aq
 								dst.uv.Set(static_cast<float>(uv.x), 1.0f - static_cast<float>(uv.y));
 							}
 
-							dst.tangent = { 1.0f, 0.0f, 0.0f, 1.0f };
+							dst.tangent = { 1.0f, 0.0f, 0.0f, 1.0f };   // 読み終えてから ComputeFbxTangents で計算する
 
 							outMesh.indices.push_back(static_cast<uint32_t>(outMesh.vertics.size()));
 							outMesh.vertics.push_back(dst);
+							vertexMeshIndex.push_back(currentMeshIndex);
+							vertexHasUv.push_back(mesh->vertex_uv.exists ? 1 : 0);
 						}
 					}
 				}
@@ -701,6 +717,9 @@ namespace aq
 				if (outMesh.vertics.empty() || outMesh.indices.empty()) {
 					return false;
 				}
+
+				// 接線を UV から計算する(法線マップ用。FBX・ParticleSystem導入設計.md §8)
+				ComputeFbxTangents(outMesh.vertics, outMesh.indices, vertexMeshIndex, vertexHasUv);
 				return true;
 			}
 
@@ -851,6 +870,10 @@ namespace aq
 				}
 
 				std::vector<uint32_t> triIndices;
+				// 接線の組を作るための、頂点ごとのメッシュの番号と UV の有無(outMesh.vertices と同じ並び)
+				std::vector<uint32_t> vertexMeshIndex;
+				std::vector<uint8_t>  vertexHasUv;
+				uint32_t meshIndex = 0;
 
 				for (size_t ni = 0; ni < scene->nodes.count; ++ni) {
 					const ufbx_node* node = scene->nodes.data[ni];
@@ -862,6 +885,7 @@ namespace aq
 						continue;
 					}
 					const ufbx_skin_deformer* skin = mesh->skin_deformers.data[0];
+					const uint32_t currentMeshIndex = meshIndex++;
 
 					const ufbx_matrix geomToWorld  = ufbx_matrix_mul(&basis, &node->geometry_to_world);
 					const ufbx_matrix normalMatrix = ufbx_matrix_for_normals(&geomToWorld);
@@ -905,7 +929,7 @@ namespace aq
 								dst.uv.Set(static_cast<float>(uv.x), 1.0f - static_cast<float>(uv.y));
 							}
 
-							dst.tangent = { 1.0f, 0.0f, 0.0f, 1.0f };
+							dst.tangent = { 1.0f, 0.0f, 0.0f, 1.0f };   // 読み終えてから ComputeFbxTangents で計算する
 
 							// スキンウェイト: 影響度降順の先頭4本を取り、正規化する
 							float    w[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
@@ -939,6 +963,8 @@ namespace aq
 
 							outMesh.indices.push_back(static_cast<uint32_t>(outMesh.vertices.size()));
 							outMesh.vertices.push_back(dst);
+							vertexMeshIndex.push_back(currentMeshIndex);
+							vertexHasUv.push_back(mesh->vertex_uv.exists ? 1 : 0);
 						}
 					}
 				}
@@ -948,6 +974,9 @@ namespace aq
 				if (outMesh.vertices.empty() || outMesh.indices.empty() || outMesh.bones.empty()) {
 					return false;
 				}
+
+				// 接線を UV から計算する(法線マップ用。FBX・ParticleSystem導入設計.md §8)
+				ComputeFbxTangents(outMesh.vertices, outMesh.indices, vertexMeshIndex, vertexHasUv);
 				return true;
 			}
 
@@ -1462,38 +1491,69 @@ namespace aq
 			}
 
 
+			/** 接線の計算で、UV の行列式の絶対値がこれ未満の三角形は退化とみなす(足さない・FBX の組の向きは 0) */
+			constexpr float TANGENT_MIN_UV_DETERMINANT = 1e-12f;
+			/** 直交化した接線の長さの下限(これ未満は作れない頂点とみなす) */
+			constexpr float TANGENT_MIN_LENGTH = 1e-6f;
+			/** FBX の接線の組の鍵で、位置・法線・UV を丸める単位の逆数(1e-5 で丸める) */
+			constexpr double FBX_TANGENT_KEY_SCALE = 1e5;
+
+
 			/**
-			 * OBJ の頂点の接線を UV から計算する(インスタンス描画のライティング設計.md §9.2)。
-			 * 三角形ごとに T = ∂P/∂u・B = ∂P/∂v を出して頂点に足し、法線に直交化する。
-			 * w = sign(dot(cross(N, T), B)) なので、シェーダの B = cross(N, T) × w は「v が増える向き」になる。
-			 * UV はローダが V を反転したあと(エンジンの UV。画像の下が +v)で計算する。
-			 * 足さない三角形: どれかの頂点に vt が無い・位置の面積が 0・UV の行列式の絶対値が 1e-12 未満。
-			 * 直交化した T の長さが 1e-6 未満の頂点(足す三角形が無かった頂点を含む)は、
-			 * N に垂直な向き(N と最も直交に近い座標軸との外積)・w = 1 にする。
-			 * @param mesh        接線を書き込むメッシュ(頂点・インデックスは読み込み済み)
-			 * @param vertexHasUv 頂点ごとに vt があったか(mesh.vertics と同じ並び)
+			 * 三角形の UV の行列式 Δu1·Δv2 − Δv1·Δu2 を返す(エンジンの UV。V を反転したあとの値)。
+			 * @param v0 三角形の 1 つめの頂点
+			 * @param v1 三角形の 2 つめの頂点
+			 * @param v2 三角形の 3 つめの頂点
+			 * @return UV の行列式
 			 */
-			void ComputeObjTangents(MeshData& mesh, const std::vector<uint8_t>& vertexHasUv)
+			template <typename TVertex>
+			float ComputeUvDeterminant(const TVertex& v0, const TVertex& v1, const TVertex& v2)
 			{
-				static constexpr float MIN_UV_DETERMINANT = 1e-12f;   // UV の行列式の絶対値の下限
-				static constexpr float MIN_TANGENT_LENGTH = 1e-6f;    // 直交化した接線の長さの下限
+				const float du1 = v1.uv.x - v0.uv.x;
+				const float dv1 = v1.uv.y - v0.uv.y;
+				const float du2 = v2.uv.x - v0.uv.x;
+				const float dv2 = v2.uv.y - v0.uv.y;
+				return du1 * dv2 - dv1 * du2;
+			}
 
-				const uint32_t vertexCount = static_cast<uint32_t>(mesh.vertics.size());
-				std::vector<math::Vector3> tangentSum(vertexCount, math::Vector3(0.0f, 0.0f, 0.0f));
-				std::vector<math::Vector3> bitangentSum(vertexCount, math::Vector3(0.0f, 0.0f, 0.0f));
 
-				// 三角形ごとに ∂P/∂u・∂P/∂v を出して 3 頂点に足す
-				const uint32_t indexCount = static_cast<uint32_t>(mesh.indices.size());
+			/**
+			 * 頂点の接線を UV から計算する(インスタンス描画のライティング設計.md §9.2・FBX・ParticleSystem導入設計.md §8)。
+			 * 三角形ごとに T = ∂P/∂u・B = ∂P/∂v を出して、3 頂点それぞれの「組」に足す。
+			 * 頂点ごとに、組の和を自分の法線へ直交化して接線にし、w = sign(dot(cross(N, T), 組の B の和)) にする。
+			 * シェーダの B = cross(N, T) × w は「v が増える向き」になる。
+			 * UV はローダが V を反転したあと(エンジンの UV。画像の下が +v)で計算する。
+			 * 足さない三角形: どれかの頂点に UV が無い・位置の面積が 0・UV の行列式の絶対値が 1e-12 未満。
+			 * 直交化した T の長さが 1e-6 未満の頂点(組に足す三角形が無かった頂点を含む)は、
+			 * N に垂直な向き(N と最も直交に近い座標軸との外積)・w = 1 にする。
+			 * @param vertices    接線を書き込む頂点(VertexData / SkinnedVertexData)
+			 * @param indices     三角形のインデックス(3 つずつ)
+			 * @param vertexHasUv 頂点ごとに UV があったか(vertices と同じ並び)
+			 * @param vertexGroup 頂点ごとの組の番号(vertices と同じ並び。0 〜 groupCount - 1)
+			 * @param groupCount  組の数
+			 */
+			template <typename TVertex>
+			void ComputeTangents(
+				std::vector<TVertex>& vertices, const std::vector<uint32_t>& indices,
+				const std::vector<uint8_t>& vertexHasUv, const std::vector<uint32_t>& vertexGroup,
+				uint32_t groupCount)
+			{
+				const uint32_t vertexCount = static_cast<uint32_t>(vertices.size());
+				std::vector<math::Vector3> tangentSum(groupCount, math::Vector3(0.0f, 0.0f, 0.0f));
+				std::vector<math::Vector3> bitangentSum(groupCount, math::Vector3(0.0f, 0.0f, 0.0f));
+
+				// 三角形ごとに ∂P/∂u・∂P/∂v を出して 3 頂点の組に足す
+				const uint32_t indexCount = static_cast<uint32_t>(indices.size());
 				for (uint32_t i = 0; i + 2 < indexCount; i += 3) {
-					const uint32_t i0 = mesh.indices[i];
-					const uint32_t i1 = mesh.indices[i + 1];
-					const uint32_t i2 = mesh.indices[i + 2];
+					const uint32_t i0 = indices[i];
+					const uint32_t i1 = indices[i + 1];
+					const uint32_t i2 = indices[i + 2];
 					if (i0 >= vertexCount || i1 >= vertexCount || i2 >= vertexCount) { continue; }
 					if (!vertexHasUv[i0] || !vertexHasUv[i1] || !vertexHasUv[i2]) { continue; }
 
-					const graphics::VertexData& v0 = mesh.vertics[i0];
-					const graphics::VertexData& v1 = mesh.vertics[i1];
-					const graphics::VertexData& v2 = mesh.vertics[i2];
+					const TVertex& v0 = vertices[i0];
+					const TVertex& v1 = vertices[i1];
+					const TVertex& v2 = vertices[i2];
 					const math::Vector3 e1 = v1.position - v0.position;
 					const math::Vector3 e2 = v2.position - v0.position;
 
@@ -1507,31 +1567,35 @@ namespace aq
 					const float du2 = v2.uv.x - v0.uv.x;
 					const float dv2 = v2.uv.y - v0.uv.y;
 					const float det = du1 * dv2 - dv1 * du2;
-					if (std::fabs(det) < MIN_UV_DETERMINANT) { continue; }
+					if (std::fabs(det) < TANGENT_MIN_UV_DETERMINANT) { continue; }
 
 					// e1 = T·du1 + B·dv1、e2 = T·du2 + B·dv2 を T・B について解く
 					const float invDet = 1.0f / det;
 					const math::Vector3 t = (e1 * dv2 - e2 * dv1) * invDet;
 					const math::Vector3 b = (e2 * du1 - e1 * du2) * invDet;
-					tangentSum[i0]   += t; tangentSum[i1]   += t; tangentSum[i2]   += t;
-					bitangentSum[i0] += b; bitangentSum[i1] += b; bitangentSum[i2] += b;
+					const uint32_t g0 = vertexGroup[i0];
+					const uint32_t g1 = vertexGroup[i1];
+					const uint32_t g2 = vertexGroup[i2];
+					tangentSum[g0]   += t; tangentSum[g1]   += t; tangentSum[g2]   += t;
+					bitangentSum[g0] += b; bitangentSum[g1] += b; bitangentSum[g2] += b;
 				}
 
-				// 頂点ごとに法線へ直交化し、B の向きから w を決める
+				// 頂点ごとに組の和を自分の法線へ直交化し、組の B の和の向きから w を決める
 				for (uint32_t v = 0; v < vertexCount; ++v) {
-					graphics::VertexData& vd = mesh.vertics[v];
+					TVertex& vd = vertices[v];
 					math::Vector3 n = vd.normal;
 					if (!n.TryNormalize()) {
 						n.Set(0.0f, 1.0f, 0.0f);
 					}
 
-					math::Vector3 t = tangentSum[v] - n * n.Dot(tangentSum[v]);
+					const uint32_t g = vertexGroup[v];
+					math::Vector3 t = tangentSum[g] - n * n.Dot(tangentSum[g]);
 					const float tangentLength = t.Length();
-					if (tangentLength >= MIN_TANGENT_LENGTH) {
+					if (tangentLength >= TANGENT_MIN_LENGTH) {
 						t = t * (1.0f / tangentLength);
 						math::Vector3 nCrossT;
 						nCrossT.Cross(n, t);
-						const float w = (nCrossT.Dot(bitangentSum[v]) < 0.0f) ? -1.0f : 1.0f;
+						const float w = (nCrossT.Dot(bitangentSum[g]) < 0.0f) ? -1.0f : 1.0f;
 						vd.tangent = math::Vector4(t.x, t.y, t.z, w);
 						continue;
 					}
@@ -1548,6 +1612,115 @@ namespace aq
 					fallback.Normalize();
 					vd.tangent = math::Vector4(fallback.x, fallback.y, fallback.z, 1.0f);
 				}
+			}
+
+
+			/**
+			 * OBJ の頂点の接線を UV から計算する(インスタンス描画のライティング設計.md §9.2)。
+			 * OBJ は v/vt/vn の組で頂点を共有しているので、組の番号 = 頂点の番号で ComputeTangents を呼ぶ。
+			 * @param mesh        接線を書き込むメッシュ(頂点・インデックスは読み込み済み)
+			 * @param vertexHasUv 頂点ごとに vt があったか(mesh.vertics と同じ並び)
+			 */
+			void ComputeObjTangents(MeshData& mesh, const std::vector<uint8_t>& vertexHasUv)
+			{
+				const uint32_t vertexCount = static_cast<uint32_t>(mesh.vertics.size());
+				std::vector<uint32_t> vertexGroup(vertexCount);
+				for (uint32_t v = 0; v < vertexCount; ++v) {
+					vertexGroup[v] = v;
+				}
+				ComputeTangents(mesh.vertics, mesh.indices, vertexHasUv, vertexGroup, vertexCount);
+			}
+
+
+			/**
+			 * FBX の接線の組の鍵に使うため、値を 1e-5 で丸めた整数にする。
+			 * @param value 丸める値
+			 * @return 1e-5 を単位にした整数
+			 */
+			int64_t QuantizeFbxTangentKey(float value)
+			{
+				return static_cast<int64_t>(std::llround(static_cast<double>(value) * FBX_TANGENT_KEY_SCALE));
+			}
+
+
+			/**
+			 * FBX(三角形スープ)の頂点の接線を UV から計算する(FBX・ParticleSystem導入設計.md §8)。
+			 * 同じ角とみなせる頂点を 1 つの組にして ComputeTangents を呼ぶ。組の鍵は、
+			 * (1) FBX の中のメッシュの番号、(2) UV の有無、(3) 位置・法線・UV を 1e-5 で丸めた値、
+			 * (4) その頂点を含む三角形の UV の行列式の符号(+1 / -1。退化した三角形は 0)。
+			 * 値はローダが書き込んだあと(巻き順の反転・V の反転のあと)のものを使う。
+			 * @param vertices        接線を書き込む頂点(VertexData / SkinnedVertexData)
+			 * @param indices         三角形のインデックス(3 つずつ)
+			 * @param vertexMeshIndex 頂点ごとの、FBX の中のメッシュの番号(vertices と同じ並び)
+			 * @param vertexHasUv     頂点ごとに、そのメッシュが UV を持っていたか(vertices と同じ並び)
+			 */
+			template <typename TVertex>
+			void ComputeFbxTangents(
+				std::vector<TVertex>& vertices, const std::vector<uint32_t>& indices,
+				const std::vector<uint32_t>& vertexMeshIndex, const std::vector<uint8_t>& vertexHasUv)
+			{
+				// 鍵の並び: メッシュの番号・UV の有無・UV の向き・位置 xyz・法線 xyz・UV
+				using GroupKey = std::array<int64_t, 11>;
+
+				const uint32_t vertexCount = static_cast<uint32_t>(vertices.size());
+
+				// 頂点ごとに、それを含む三角形の UV の行列式の符号(三角形スープなので頂点は 1 つの三角形に属する)
+				std::vector<int8_t> vertexUvSign(vertexCount, 0);
+				const uint32_t indexCount = static_cast<uint32_t>(indices.size());
+				for (uint32_t i = 0; i + 2 < indexCount; i += 3) {
+					const uint32_t i0 = indices[i];
+					const uint32_t i1 = indices[i + 1];
+					const uint32_t i2 = indices[i + 2];
+					if (i0 >= vertexCount || i1 >= vertexCount || i2 >= vertexCount) { continue; }
+
+					const float det = ComputeUvDeterminant(vertices[i0], vertices[i1], vertices[i2]);
+					int32_t sign = 0;
+					if (std::fabs(det) >= TANGENT_MIN_UV_DETERMINANT) {
+						sign = (det > 0.0f) ? 1 : -1;
+					}
+					vertexUvSign[i0] = static_cast<int8_t>(sign);
+					vertexUvSign[i1] = static_cast<int8_t>(sign);
+					vertexUvSign[i2] = static_cast<int8_t>(sign);
+				}
+
+				// 頂点ごとの鍵を作る
+				std::vector<GroupKey> keys(vertexCount);
+				for (uint32_t v = 0; v < vertexCount; ++v) {
+					const TVertex& vd = vertices[v];
+					keys[v] = GroupKey{
+						static_cast<int64_t>(vertexMeshIndex[v]),
+						static_cast<int64_t>(vertexHasUv[v] ? 1 : 0),
+						static_cast<int64_t>(vertexUvSign[v]),
+						QuantizeFbxTangentKey(vd.position.x),
+						QuantizeFbxTangentKey(vd.position.y),
+						QuantizeFbxTangentKey(vd.position.z),
+						QuantizeFbxTangentKey(vd.normal.x),
+						QuantizeFbxTangentKey(vd.normal.y),
+						QuantizeFbxTangentKey(vd.normal.z),
+						QuantizeFbxTangentKey(vd.uv.x),
+						QuantizeFbxTangentKey(vd.uv.y),
+					};
+				}
+
+				// 鍵で並べ替え、同じ鍵の頂点に同じ組の番号を振る
+				std::vector<uint32_t> order(vertexCount);
+				for (uint32_t v = 0; v < vertexCount; ++v) {
+					order[v] = v;
+				}
+				std::sort(order.begin(), order.end(), [&keys](uint32_t a, uint32_t b) {
+					return keys[a] < keys[b];
+				});
+
+				std::vector<uint32_t> vertexGroup(vertexCount, 0);
+				uint32_t groupCount = 0;
+				for (uint32_t i = 0; i < vertexCount; ++i) {
+					if (i == 0 || keys[order[i]] != keys[order[i - 1]]) {
+						++groupCount;
+					}
+					vertexGroup[order[i]] = groupCount - 1;
+				}
+
+				ComputeTangents(vertices, indices, vertexHasUv, vertexGroup, groupCount);
 			}
 
 
