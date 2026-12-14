@@ -38,6 +38,64 @@ namespace aq
 #endif
 
 
+		namespace
+		{
+			/**
+			 * 0〜1 に切り詰めてから smoothstep で滑らかにする
+			 */
+			float SmoothStep01(float x)
+			{
+				const float t = std::clamp(x, 0.0f, 1.0f);
+				return t * t * (3.0f - 2.0f * t);
+			}
+
+
+			/**
+			 * ローカルの姿勢を混ぜる (dst を src へ weight だけ寄せる)
+			 *
+			 * 位置・大きさは線形補間、回転は最短の向きの球面補間。
+			 * weight が 0 以下なら dst のまま、1 以上なら src をそのまま写す (端で式の誤差を出さない)。
+			 * @param dst    混ぜられる姿勢 (結果もここへ)
+			 * @param src    寄せる先の姿勢
+			 * @param weight src の重み (0〜1)
+			 * @param mask   nullptr でなければ、要素が 0 でない骨だけ混ぜる
+			 */
+			void BlendLocalPose(aq::graphics::LocalPose& dst, const aq::graphics::LocalPose& src, float weight,
+			                    const std::vector<uint8_t>* mask)
+			{
+				if (weight <= 0.0f) return;
+
+				const uint32_t boneCount = static_cast<uint32_t>(std::min(dst.size(), src.size()));
+				for (uint32_t boneNo = 0; boneNo < boneCount; ++boneNo) {
+					if (mask && (boneNo >= mask->size() || (*mask)[boneNo] == 0)) continue;
+
+					if (weight >= 1.0f) {
+						dst[boneNo] = src[boneNo];
+						continue;
+					}
+
+					aq::graphics::BoneLocalPose&       a = dst[boneNo];
+					const aq::graphics::BoneLocalPose& b = src[boneNo];
+					a.translation.x += (b.translation.x - a.translation.x) * weight;
+					a.translation.y += (b.translation.y - a.translation.y) * weight;
+					a.translation.z += (b.translation.z - a.translation.z) * weight;
+					a.scale.x       += (b.scale.x - a.scale.x) * weight;
+					a.scale.y       += (b.scale.y - a.scale.y) * weight;
+					a.scale.z       += (b.scale.z - a.scale.z) * weight;
+
+					DirectX::XMVECTOR q0 = DirectX::XMQuaternionNormalize(DirectX::XMLoadFloat4(&a.rotation.vector));
+					DirectX::XMVECTOR q1 = DirectX::XMQuaternionNormalize(DirectX::XMLoadFloat4(&b.rotation.vector));
+					if (DirectX::XMVectorGetX(DirectX::XMVector4Dot(q0, q1)) < 0.0f) {
+						q1 = DirectX::XMVectorNegate(q1);
+					}
+					DirectX::XMStoreFloat4(&a.rotation.vector,
+						DirectX::XMQuaternionNormalize(DirectX::XMQuaternionSlerp(q0, q1, weight)));
+					a.hasKey = a.hasKey || b.hasKey;
+				}
+			}
+		}
+
+
 		AnimationComponent::AnimationComponent()
 			: currentHashKey_(0)
 			, currentTime_(0.0f)
@@ -48,6 +106,17 @@ namespace aq
 			, blendFromTime_(0.0f)
 			, blendRemaining_(0.0f)
 			, blendDuration_(0.0f)
+			, layerHashKey_(0)
+			, layerTime_(0.0f)
+			, layerElapsed_(0.0f)
+			, layerBlendSec_(0.0f)
+			, layerWeight_(0.0f)
+			, layerStopRemaining_(0.0f)
+			, layerStopDuration_(0.0f)
+			, layerStopFromWeight_(0.0f)
+			, layerMaskBones_(nullptr)
+			, layerMaskBoneCount_(0)
+			, layerMaskFound_(false)
 		{
 		}
 
@@ -251,17 +320,172 @@ namespace aq
 		}
 
 
+		void AnimationComponent::PlayLayer(uint32_t nameHash, const char* maskRootBone, float blendSec, float startTime)
+		{
+			if (slots_.find(nameHash) == slots_.end()) return;
+
+			layerHashKey_        = nameHash;
+			layerTime_           = std::max(startTime, 0.0f);
+			layerElapsed_        = 0.0f;
+			layerBlendSec_       = std::max(blendSec, 0.0f);
+			layerWeight_         = 0.0f;
+			layerStopRemaining_  = 0.0f;
+			layerStopDuration_   = 0.0f;
+			layerStopFromWeight_ = 0.0f;
+			layerMaskRootName_   = maskRootBone ? maskRootBone : "";
+		}
+
+
+		void AnimationComponent::StopLayer(float blendSec)
+		{
+			if (layerHashKey_ == 0) return;
+
+			// 即座に止めるか、まだ一度も混ぜていなければ、そのまま止める
+			if (blendSec <= 0.0f || layerWeight_ <= 0.0f) {
+				layerHashKey_       = 0;
+				layerWeight_        = 0.0f;
+				layerStopRemaining_ = 0.0f;
+				return;
+			}
+
+			layerStopFromWeight_ = layerWeight_;
+			layerStopRemaining_  = blendSec;
+			layerStopDuration_   = blendSec;
+		}
+
+
+		void AnimationComponent::RequestLoad(AnimationSlot& slot)
+		{
+			if (slot.loadRequested || slot.path.empty()) return;
+
+			slot.resource      = aq::res::ResourceManager::Get().Load<aq::res::AnimationResource>(slot.path.c_str());
+			slot.clip.Initialize(slot.resource);
+			slot.loadRequested = true;
+		}
+
+
+		void AnimationComponent::UpdateLayerMask(const std::vector<aq::res::BoneData>& bones)
+		{
+			const uint32_t boneCount = static_cast<uint32_t>(bones.size());
+			if (layerMaskBones_ == &bones && layerMaskBoneCount_ == boneCount && layerMaskBuiltRoot_ == layerMaskRootName_) {
+				return;
+			}
+
+			layerMaskBones_     = &bones;
+			layerMaskBoneCount_ = boneCount;
+			layerMaskBuiltRoot_ = layerMaskRootName_;
+			layerMaskFound_     = false;
+			layerMask_.assign(boneCount, 0);
+
+			uint32_t rootNo = boneCount;
+			for (uint32_t boneNo = 0; boneNo < boneCount; ++boneNo) {
+				if (bones[boneNo].name == layerMaskRootName_) {
+					rootNo = boneNo;
+					break;
+				}
+			}
+			if (rootNo >= boneCount) {
+				// 作り直すときだけ通るので、同じ骨・同じ名前ではログは 1 回
+				EnginePrintf("[AnimationComponent] レイヤーのマスクの根の骨 \"%s\" が見つかりません\n", layerMaskRootName_.c_str());
+				return;
+			}
+
+			// 根とその子孫 (親が子より前に並んでいる前提)
+			layerMaskFound_   = true;
+			layerMask_[rootNo] = 1;
+			for (uint32_t boneNo = rootNo + 1; boneNo < boneCount; ++boneNo) {
+				const int32_t parentNo = bones[boneNo].parentIndex;
+				if (parentNo >= 0 && static_cast<uint32_t>(parentNo) < boneNo && layerMask_[static_cast<uint32_t>(parentNo)] != 0) {
+					layerMask_[boneNo] = 1;
+				}
+			}
+		}
+
+
+		float AnimationComponent::AdvanceLayer(float deltaTime)
+		{
+			layerWeight_ = 0.0f;
+			if (layerHashKey_ == 0) return 0.0f;
+
+			auto it = slots_.find(layerHashKey_);
+			if (it == slots_.end() || (it->second.loadRequested && !it->second.clip.IsValid())) {
+				layerHashKey_       = 0;
+				layerStopRemaining_ = 0.0f;
+				return 0.0f;
+			}
+			RequestLoad(it->second);
+			if (!it->second.clip.IsLoaded()) return 0.0f;   // 読み込みを待つ (時刻は進めない)
+
+			const float step = deltaTime * playSpeed_;
+			layerTime_    += step;
+			layerElapsed_ += step;
+
+			// クリップの終わりで止まる (ループしない)
+			const float duration = it->second.clip.GetDuration();
+			if (layerTime_ >= duration) {
+				layerHashKey_       = 0;
+				layerStopRemaining_ = 0.0f;
+				return 0.0f;
+			}
+
+			// 始めの blendSec で 0 → 1、終わりの blendSec で 1 → 0
+			const float fadeIn  = (layerBlendSec_ > 0.0f) ? layerElapsed_ / layerBlendSec_ : 1.0f;
+			const float fadeOut = (layerBlendSec_ > 0.0f) ? (duration - layerTime_) / layerBlendSec_ : 1.0f;
+			float weight = SmoothStep01(std::min(fadeIn, fadeOut));
+
+			// StopLayer: 呼んだときの重みから 0 へ
+			if (layerStopRemaining_ > 0.0f) {
+				layerStopRemaining_ -= step;
+				if (layerStopRemaining_ <= 0.0f) {
+					layerHashKey_       = 0;
+					layerStopRemaining_ = 0.0f;
+					return 0.0f;
+				}
+				weight = std::min(weight, layerStopFromWeight_ * SmoothStep01(layerStopRemaining_ / layerStopDuration_));
+			}
+
+			layerWeight_ = weight;
+			return weight;
+		}
+
+
+		bool AnimationComponent::BuildLocalPose(const std::vector<aq::res::BoneData>& bones, float fromWeight, float layerWeight,
+		                                        aq::graphics::LocalPose& outPose)
+		{
+			auto it = slots_.find(currentHashKey_);
+			if (it == slots_.end()) return false;
+			if (!it->second.clip.SampleLocalPose(currentTime_, bones, outPose)) return false;
+
+			// 土台のクロスフェード: 切替元の凍結した時刻の姿勢へ fromWeight だけ寄せる
+			if (fromWeight > 0.0f) {
+				auto fromIt = slots_.find(blendFromHashKey_);
+				aq::graphics::LocalPose fromPose;
+				if (fromIt != slots_.end() && fromIt->second.clip.SampleLocalPose(blendFromTime_, bones, fromPose)) {
+					BlendLocalPose(outPose, fromPose, fromWeight, nullptr);
+				}
+			}
+
+			// レイヤー: マスクの骨だけレイヤーのクリップの姿勢へ layerWeight だけ寄せる
+			if (layerWeight > 0.0f && layerHashKey_ != 0) {
+				UpdateLayerMask(bones);
+				auto layerIt = slots_.find(layerHashKey_);
+				aq::graphics::LocalPose layerPose;
+				if (layerMaskFound_ && layerIt != slots_.end()
+				    && layerIt->second.clip.SampleLocalPose(layerTime_, bones, layerPose)) {
+					BlendLocalPose(outPose, layerPose, layerWeight, &layerMask_);
+				}
+			}
+			return true;
+		}
+
+
 		void AnimationComponent::Update(float deltaTime, SkeletalMeshComponent* skelMeshComp)
 		{
 			auto it = slots_.find(currentHashKey_);
 			if (it == slots_.end()) return;
 			AnimationSlot& slot = it->second;
 
-			if (!slot.loadRequested && !slot.path.empty()) {
-				slot.resource      = aq::res::ResourceManager::Get().Load<aq::res::AnimationResource>(slot.path.c_str());
-				slot.clip.Initialize(slot.resource);
-				slot.loadRequested = true;
-			}
+			RequestLoad(slot);
 
 			if (!slot.clip.IsLoaded()) return;
 			if (!skelMeshComp || !skelMeshComp->IsCompleted()) return;
@@ -269,9 +493,10 @@ namespace aq
 			const auto* bones = skelMeshComp->GetSkeletalMesh()->GetBones();
 			if (!bones || bones->empty()) return;
 
+
 			if (isPlaying_) {
 				currentTime_ += deltaTime * playSpeed_;
-				const float duration = slot.clip.GetDuration();
+				const float duration = it->second.clip.GetDuration();
 				if (duration > 0.0f) {
 					if (isLooping_) {
 						while (currentTime_ >= duration) currentTime_ -= duration;
@@ -284,36 +509,28 @@ namespace aq
 				}
 			}
 
-			auto boneMatrices = std::make_shared<std::vector<aq::math::Matrix4x4>>();
-			slot.clip.CalcBoneMatrices(currentTime_, *bones, *boneMatrices);
+			// レイヤーの時刻と重み
+			const float layerWeight = AdvanceLayer(deltaTime);
 
-			// クロスフェード中は切替元の凍結ポーズとスキニング行列を線形補間する。
-			// ローカルポーズの球面補間ではない近似だが、0.1〜0.2 秒の短いフェードでは
-			// 破綻が見えず、クリップ側の変更なしで済む。
+			// クロスフェードの切替元の重み (線形に 1 → 0)
+			float fromWeight = 0.0f;
 			if (blendRemaining_ > 0.0f)
 			{
 				blendRemaining_ -= deltaTime;
 				auto fromIt = slots_.find(blendFromHashKey_);
 				if (blendRemaining_ > 0.0f && fromIt != slots_.end() && fromIt->second.clip.IsLoaded())
 				{
-					const float fromWeight = blendRemaining_ / blendDuration_;
-					std::vector<aq::math::Matrix4x4> fromMatrices;
-					fromIt->second.clip.CalcBoneMatrices(blendFromTime_, *bones, fromMatrices);
-					if (fromMatrices.size() == boneMatrices->size())
-					{
-						for (size_t i = 0; i < boneMatrices->size(); ++i)
-						{
-							float*       dst = &(*boneMatrices)[i]._11;
-							const float* src = &fromMatrices[i]._11;
-							for (int e = 0; e < 16; ++e)
-							{
-								dst[e] += (src[e] - dst[e]) * fromWeight;
-							}
-						}
-					}
+					fromWeight = blendRemaining_ / blendDuration_;
 				}
 				if (blendRemaining_ <= 0.0f) { blendFromHashKey_ = 0; }
 			}
+
+			// 混ぜ方はいつもローカルの姿勢 (クロスフェードもレイヤーも)。混ぜてから行列にする
+			aq::graphics::LocalPose pose;
+			if (!BuildLocalPose(*bones, fromWeight, layerWeight, pose)) return;
+
+			auto boneMatrices = std::make_shared<std::vector<aq::math::Matrix4x4>>();
+			aq::graphics::AnimationClip::ComposeSkinning(pose, *bones, *boneMatrices);
 
 			skelMeshComp->GetSkeletalMesh()->SetBoneMatrices(boneMatrices);
 		}

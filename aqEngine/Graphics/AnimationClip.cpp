@@ -36,13 +36,23 @@ namespace aq
 		                                      const std::vector<res::BoneData>& bones,
 		                                      std::vector<math::Matrix4x4>&     outMatrices) const
 		{
-			if (!IsLoaded()) return;
+			LocalPose pose;
+			if (!SampleLocalPose(time, bones, pose)) return;
+			ComposeSkinning(pose, bones, outMatrices);
+		}
+
+
+		bool AnimationClip::SampleLocalPose(float                             time,
+		                                     const std::vector<res::BoneData>& bones,
+		                                     LocalPose&                        outPose) const
+		{
+			if (!IsLoaded()) return false;
 
 			const res::AnimationClipData* clipData = resource_->GetClipData();
-			if (!clipData) return;
+			if (!clipData) return false;
 
 			const uint32_t boneCount = static_cast<uint32_t>(bones.size());
-			if (boneCount == 0) return;
+			if (boneCount == 0) return false;
 
 			// 時刻をループさせる
 			float t = time;
@@ -51,8 +61,14 @@ namespace aq
 				if (t < 0.0f) t += clipData->duration;
 			}
 
-			// ─── Step 1: ローカル変換行列をサンプリング ───────────────────────
-			std::vector<math::Matrix4x4> localMatrices(boneCount, math::Matrix4x4::Identity);
+			// キーの無い骨は単位行列扱い (位置 0・回転なし・大きさ 1)
+			const BoneLocalPose identityPose = {
+				math::Vector3(0.0f, 0.0f, 0.0f),
+				math::Quaternion(0.0f, 0.0f, 0.0f, 1.0f),
+				math::Vector3(1.0f, 1.0f, 1.0f),
+				false
+			};
+			outPose.assign(boneCount, identityPose);
 
 			for (uint32_t boneNo = 0; boneNo < boneCount; ++boneNo) {
 				if (boneNo >= clipData->boneKeyframes.size()) continue;
@@ -60,24 +76,24 @@ namespace aq
 				if (kfs.empty()) continue;
 
 				// 時刻 t を挟む 2 つのキーフレームを探す
-				int prevIdx = 0;
-				int nextIdx = 0;
+				int32_t prevIdx = 0;
+				int32_t nextIdx = 0;
 				if (kfs.size() > 1) {
 					if (t <= kfs.front().time) {
 						prevIdx = 0;
 						nextIdx = 0;
 					}
 					else if (t >= kfs.back().time) {
-						prevIdx = static_cast<int>(kfs.size()) - 1;
+						prevIdx = static_cast<int32_t>(kfs.size()) - 1;
 						nextIdx = prevIdx;
 					}
 					else {
 						nextIdx = 1;
-						while (nextIdx < static_cast<int>(kfs.size()) && kfs[nextIdx].time < t) {
+						while (nextIdx < static_cast<int32_t>(kfs.size()) && kfs[nextIdx].time < t) {
 							++nextIdx;
 						}
-						if (nextIdx >= static_cast<int>(kfs.size())) {
-							nextIdx = static_cast<int>(kfs.size()) - 1;
+						if (nextIdx >= static_cast<int32_t>(kfs.size())) {
+							nextIdx = static_cast<int32_t>(kfs.size()) - 1;
 						}
 						prevIdx = nextIdx - 1;
 					}
@@ -116,11 +132,33 @@ namespace aq
 					DirectX::XMStoreFloat4(reinterpret_cast<DirectX::XMFLOAT4*>(&rot), qr);
 				}
 
+				BoneLocalPose& bonePose = outPose[boneNo];
+				bonePose.translation = trans;
+				bonePose.rotation    = rot;
+				bonePose.scale       = scale;
+				bonePose.hasKey      = true;
+			}
+			return true;
+		}
+
+
+		void AnimationClip::ComposeSkinning(const LocalPose&                  pose,
+		                                     const std::vector<res::BoneData>& bones,
+		                                     std::vector<math::Matrix4x4>&     outMatrices)
+		{
+			const uint32_t boneCount = static_cast<uint32_t>(std::min(bones.size(), pose.size()));
+
+			// ─── Step 1: ローカル変換行列 (キーの無い骨は単位行列) ─────────────
+			std::vector<math::Matrix4x4> localMatrices(boneCount, math::Matrix4x4::Identity);
+			for (uint32_t boneNo = 0; boneNo < boneCount; ++boneNo) {
+				const BoneLocalPose& bonePose = pose[boneNo];
+				if (!bonePose.hasKey) continue;
+
 				// ローカル行列: Scale * Rotate * Translate
 				math::Matrix4x4 scaleMat, rotMat, transMat;
-				scaleMat.MakeScaling(scale);
-				rotMat.MakeRotationFromQuaternion(rot);
-				transMat.MakeTranslation(trans);
+				scaleMat.MakeScaling(bonePose.scale);
+				rotMat.MakeRotationFromQuaternion(bonePose.rotation);
+				transMat.MakeTranslation(bonePose.translation);
 				localMatrices[boneNo].Mull(scaleMat, rotMat);
 				localMatrices[boneNo].Mull(localMatrices[boneNo], transMat);
 			}
