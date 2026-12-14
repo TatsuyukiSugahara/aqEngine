@@ -125,7 +125,8 @@ namespace
 			break;
 
 		case NSEventTypeFlagsChanged:
-			sink.OnModifierFlagsChanged(([event modifierFlags] & NSEventModifierFlagCommand) != 0);
+			sink.OnModifierFlagsChanged(([event modifierFlags] & NSEventModifierFlagCommand) != 0,
+			                            ([event modifierFlags] & NSEventModifierFlagShift) != 0);
 			break;
 
 		case NSEventTypeMouseMoved:

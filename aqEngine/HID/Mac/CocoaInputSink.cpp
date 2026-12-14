@@ -50,6 +50,7 @@ namespace aq
 
 			// KeyBoardType の全要素を網羅する。要素を増やしたらここにも追加すること
 			// (対応は DirectInputKeyboardBackend.cpp の KEY_MAP と 1 対 1 に保つ)。
+			// 例外: Shift は修飾キーで keyDown / keyUp が来ないので、表に入れず OnModifierFlagsChanged で書く。
 			static constexpr KeyMapEntry KEY_MAP[] =
 			{
 				{ KeyBoardType::Left,   kVK_LeftArrow  },
@@ -120,7 +121,7 @@ namespace aq
 		}
 
 
-		void CocoaInputSink::OnModifierFlagsChanged(bool commandPressed)
+		void CocoaInputSink::OnModifierFlagsChanged(bool commandPressed, bool shiftPressed)
 		{
 			// Command を押している間、macOS は通常キーの keyUp を配送しない。
 			// 押しっぱなしのまま残るのを防ぐため、離された時点で一掃する。
@@ -129,6 +130,15 @@ namespace aq
 				keyboard_ = {};
 			}
 			commandHeld_ = commandPressed;
+
+			// Shift は修飾キーなので、この知らせで押下を書く(一掃のあとに書くので、Shift を押したまま Command を離しても消えない)
+			const uint32_t shiftIndex = static_cast<uint32_t>(KeyBoardType::Shift);
+			const bool     wasShift   = keyboard_.keys[shiftIndex] != 0;
+			keyboard_.keys[shiftIndex] = shiftPressed ? PRESSED_BIT : 0;
+			if (shiftPressed && !wasShift)
+			{
+				pressedSinceFetch_[shiftIndex] = PRESSED_BIT;
+			}
 		}
 
 

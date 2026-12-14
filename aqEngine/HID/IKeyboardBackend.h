@@ -15,6 +15,7 @@ namespace aq
 			W, A, S, D, G,
 			Space, Enter, Escape,
 			Num1, Num2, Num3, Num4,
+			Shift,   // 左右どちらの Shift でも押下(02_HID設計.md §6)
 		};
 
 		// キーボード状態。keys は KeyBoardType 順で、押下中は 0x80 が立つ(DirectInput 互換)。

@@ -172,7 +172,7 @@ InputManager::Update()
 
 ## 6. Shift キー(H1。2026-12-14 追加)
 
-> 状態: 設計はユーザー承認済み(2026-12-14)。Codex のレビューは初回 + 再確認 1 回。きっかけはゲームの「キーボードで歩く」(`Game/Docs/09_見た目の改装設計.md` §12。ゲーム側リポジトリ)。
+> 状態: H1 実装済み(2026-12-14)。設計はユーザー承認済み(同日)。Codex のレビューは初回 + 再確認 1 回。きっかけはゲームの「キーボードで歩く」(`Game/Docs/09_見た目の改装設計.md` §12。ゲーム側リポジトリ)。
 
 - 事実: `KeyBoardType`(`HID/IKeyboardBackend.h`)は 16 個(矢印・W A S D G・Space Enter Escape・1〜4)で、Shift が無い。Mac は `CocoaInputSink::KEY_MAP`(`HID/Mac/CocoaInputSink.cpp`)、Win32 は `DirectInputKeyboardBackend.cpp` の `KEY_MAP` で、KeyBoardType と 1 対 1 に対応させている。
   Mac の Shift は修飾キーなので keyDown / keyUp が来ず、`NSEventTypeFlagsChanged` で届く(`Platform/Mac/PlatformMac.mm`)。今は Command だけを見て `CocoaInputSink::OnModifierFlagsChanged(commandPressed)` を呼んでいる。
@@ -181,8 +181,9 @@ InputManager::Update()
   - Win32: `KEY_MAP` に `{ Shift, DIK_LSHIFT }` を足し、ポーリングで `DIK_RSHIFT` も見て、どちらかが押されていれば押下にする。
   - UWP など、ほかの環境は Null のまま(押されない)。
 - 評価(H1):
-  - [ ] 自動: Mac の Debug / Release でビルドが通る
-  - [ ] 自動: Mac で Shift を押している間だけ `KeyBoard::IsPress(Shift)` が真(評価のあいだだけゲームでログを出す)。キーの送信の道具(リポジトリの外の `mdctl`)に、修飾キーの知らせ(`flagsChanged`。Shift のフラグ付き)を送る形を足して使う。手順: Shift を押す → W を押して離す(W が効き、Shift は押されたまま)→ Shift を離す(解放)。Shift を押したまま Command を押して離しても Shift が押されたまま
+  - [x] 自動: Mac の Debug / Release でビルドが通る
+  - [x] 自動: Mac で Shift を押している間だけ `KeyBoard::IsPress(Shift)` が真(評価のあいだだけゲームでログを出す)。キーの送信の道具(リポジトリの外の `mdctl`)に、修飾キーの知らせ(`flagsChanged`。Shift のフラグ付き)を送る形を足して使う。手順: Shift を押す → W を押して離す(W が効き、Shift は押されたまま)→ Shift を離す(解放)。Shift を押したまま Command を押して離しても Shift が押されたまま
   - [ ] Windows 機の宿題: DirectInput で左右の Shift が効く。MSVC でビルドが通る
+  - 結果(2026-12-14。Mac・Metal・Release): ビルドは Debug / Release とも通り、変えたファイルに警告は無い。評価のあいだだけゲームで Shift と W の押下の変化をログに出し、`mdctl flags`(修飾キーの知らせを送る形を足した)と `mdctl key` で、Shift を押す → `shift=1`、W を押して離す → `w=1` → `w=0`(Shift は 1 のまま)、Shift を押したまま Command を押して離す → Shift は 1 のまま(0 にならない)、Shift を離す → `shift=0`、W だけ → `shift=0 w=1` を確かめた。
 
 - レビューの指摘と対応(2026-12-14。Codex。初回。すべて採用): 中: Shift を押したまま Command を離すと Shift が消えて戻らない → 一掃のあとで Shift の状態を書き戻す。中: 評価の道具が修飾キーの知らせを送れない → 道具に足す手順を書いた。

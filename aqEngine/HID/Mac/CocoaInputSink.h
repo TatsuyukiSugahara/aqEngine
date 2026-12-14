@@ -39,8 +39,11 @@ namespace aq
 			 * 修飾キーの変化(NSEvent.modifierFlags)。
 			 * Command を押している間 macOS は keyUp を配送しないため、Command が離された
 			 * タイミングで押下状態を一掃して「押しっぱなし」を防ぐ。
+			 * Shift(修飾キー。keyDown / keyUp が来ない)の押下もここで KeyBoardType::Shift に書く。
+			 * @param commandPressed Command が押されているか
+			 * @param shiftPressed   Shift(左右どちらか)が押されているか
 			 */
-			void OnModifierFlagsChanged(bool commandPressed);
+			void OnModifierFlagsChanged(bool commandPressed, bool shiftPressed);
 
 			/** マウスボタン。buttonNumber は NSEvent.buttonNumber(0=左 / 1=右 / 2=中) */
 			void OnMouseButton(int32_t buttonNumber, bool pressed);

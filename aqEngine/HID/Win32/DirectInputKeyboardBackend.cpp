@@ -44,6 +44,8 @@ namespace aq
 				{ KeyBoardType::Num2,   DIK_2      },
 				{ KeyBoardType::Num3,   DIK_3      },
 				{ KeyBoardType::Num4,   DIK_4      },
+
+				{ KeyBoardType::Shift,  DIK_LSHIFT },   // 右の Shift は Poll で足す
 			};
 		}
 
@@ -105,6 +107,8 @@ namespace aq
 			{
 				out.keys[static_cast<uint32_t>(entry.key)] = keys[entry.dik];
 			}
+			// 左右の Shift をどちらも Shift にする(02_HID設計.md §6)
+			out.keys[static_cast<uint32_t>(KeyBoardType::Shift)] |= keys[DIK_RSHIFT];
 		}
 	}
 }
