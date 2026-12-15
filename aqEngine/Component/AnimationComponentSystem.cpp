@@ -76,20 +76,9 @@ namespace aq
 
 					aq::graphics::BoneLocalPose&       a = dst[boneNo];
 					const aq::graphics::BoneLocalPose& b = src[boneNo];
-					a.translation.x += (b.translation.x - a.translation.x) * weight;
-					a.translation.y += (b.translation.y - a.translation.y) * weight;
-					a.translation.z += (b.translation.z - a.translation.z) * weight;
-					a.scale.x       += (b.scale.x - a.scale.x) * weight;
-					a.scale.y       += (b.scale.y - a.scale.y) * weight;
-					a.scale.z       += (b.scale.z - a.scale.z) * weight;
-
-					DirectX::XMVECTOR q0 = DirectX::XMQuaternionNormalize(DirectX::XMLoadFloat4(&a.rotation.vector));
-					DirectX::XMVECTOR q1 = DirectX::XMQuaternionNormalize(DirectX::XMLoadFloat4(&b.rotation.vector));
-					if (DirectX::XMVectorGetX(DirectX::XMVector4Dot(q0, q1)) < 0.0f) {
-						q1 = DirectX::XMVectorNegate(q1);
-					}
-					DirectX::XMStoreFloat4(&a.rotation.vector,
-						DirectX::XMQuaternionNormalize(DirectX::XMQuaternionSlerp(q0, q1, weight)));
+					a.translation = aq::math::Lerp(a.translation, b.translation, weight);
+					a.scale       = aq::math::Lerp(a.scale, b.scale, weight);
+					a.rotation    = aq::math::Quaternion::Slerp(a.rotation, b.rotation, weight);
 					a.hasKey = a.hasKey || b.hasKey;
 				}
 			}

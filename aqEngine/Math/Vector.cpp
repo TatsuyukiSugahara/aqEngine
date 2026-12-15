@@ -21,5 +21,19 @@ namespace aq
 			DirectX::XMVECTOR xv = DirectX::XMQuaternionRotationRollPitchYawFromVector(rotation);
 			DirectX::XMStoreFloat4(&vector, xv);
 		}
+
+		Quaternion Quaternion::Slerp(const Quaternion& from, const Quaternion& to, const float t)
+		{
+			const DirectX::XMVECTOR q0 = DirectX::XMQuaternionNormalize(DirectX::XMLoadFloat4(&from.vector));
+			DirectX::XMVECTOR q1 = DirectX::XMQuaternionNormalize(DirectX::XMLoadFloat4(&to.vector));
+			if (DirectX::XMVectorGetX(DirectX::XMVector4Dot(q0, q1)) < 0.0f) {
+				q1 = DirectX::XMVectorNegate(q1);
+			}
+
+			Quaternion result;
+			DirectX::XMStoreFloat4(&result.vector,
+				DirectX::XMQuaternionNormalize(DirectX::XMQuaternionSlerp(q0, q1, t)));
+			return result;
+		}
 	}
 }

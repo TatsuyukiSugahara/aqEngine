@@ -463,6 +463,9 @@ namespace aq
 
 			void SetEuler(const aq::math::Vector3& rot);
 
+			/** 入力を正規化して最短方向で球面補間し、正規化した回転を返す(t はクランプしない。入力は非ゼロの有限値) */
+			static Quaternion Slerp(const Quaternion& from, const Quaternion& to, const float t);
+
 			// world = local * parent の規約に合わせた合成。
 			// 正規化済みクォータニオン同士を合成して返す。
 			Quaternion operator*(const Quaternion& parent) const
