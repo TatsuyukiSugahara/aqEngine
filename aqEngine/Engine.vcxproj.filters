@@ -842,6 +842,9 @@
     <ClCompile Include="UI\Resource\UIDocumentSerializer.cpp">
       <Filter>UI\Resource</Filter>
     </ClCompile>
+    <ClCompile Include="UI\Resource\UIWaveGaugeJson.cpp">
+      <Filter>UI\Resource</Filter>
+    </ClCompile>
     <ClCompile Include="Sound\SoundEngine.cpp">
       <Filter>Sound</Filter>
     </ClCompile>
@@ -1798,6 +1801,9 @@
     <ClInclude Include="UI\Component\UICircleGaugeComponent.h">
       <Filter>UI\Component</Filter>
     </ClInclude>
+    <ClInclude Include="UI\Component\UIWaveGaugeComponent.h">
+      <Filter>UI\Component</Filter>
+    </ClInclude>
     <ClInclude Include="UI\Component\UIAnimationComponent.h">
       <Filter>UI\Component</Filter>
     </ClInclude>
@@ -1841,6 +1847,9 @@
       <Filter>UI\Resource</Filter>
     </ClInclude>
     <ClInclude Include="UI\Resource\UIDocumentSerializer.h">
+      <Filter>UI\Resource</Filter>
+    </ClInclude>
+    <ClInclude Include="UI\Resource\UIWaveGaugeJson.h">
       <Filter>UI\Resource</Filter>
     </ClInclude>
     <ClInclude Include="UI\Component\UITextComponent.h">

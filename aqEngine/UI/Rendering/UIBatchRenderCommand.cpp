@@ -79,6 +79,12 @@ namespace aq
 					pipeline.UpdateSdfTextCB(ctx, range.sdfText);
 				}
 
+				// WaveGauge 専用 CB を更新
+				if (range.shaderType == UIShaderType::WaveGauge)
+				{
+					pipeline.UpdateWaveGaugeCB(ctx, range.waveGauge);
+				}
+
 				// DrawIndexed (startIndex オフセットあり、抽象 API 経由)
 				ctx.DrawIndexed(range.indexCount, range.indexOffset);
 			}

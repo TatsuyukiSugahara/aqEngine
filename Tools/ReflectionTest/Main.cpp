@@ -33,6 +33,8 @@
 // 先頭のコメントと改行の保持、BOM 付きの扱い)を足した。AssetMigration.cpp を全構成で直接コンパイルする(PrefabAuthoring の確認だけ Debug)。
 // E13c で T18 (c)(Editor の AssetFileOps によるファイル操作と .meta、断る条件、.meta の失敗で元に戻す処理、参照の走査、
 // 実行時のキャッシュを消す処理)を足した。AssetFileOps.cpp を全構成で直接コンパイルする。
+// W1(UI波ゲージ設計.md §6)で T19 波ゲージ(UIWaveGaugeJson の ReadWaveGaugeFields / WriteWaveGaugeFields の既定・下限・往復と、
+// KeyBoardType::Tab の値)を足した。UIDocumentLoader は UIContext(GPU)が要るので使わず、画面も Engine も作らない(全構成)。
 #include "aq.h"
 #include "ECS/ComponentRegistry.h"
 #include "ECS/AlignedStorage.h"
@@ -53,6 +55,10 @@
 #include "Resource/AssetManifest.h"
 #include "Resource/ParticleLoader.h"
 #include "Resource/ParticleSystemData.h"
+#include "HID/IKeyboardBackend.h"          // T19 (c)
+#include "UI/UIObject.h"                   // T19(kIsUIRenderComponent)
+#include "UI/Component/UIWaveGaugeComponent.h"
+#include "UI/Resource/UIWaveGaugeJson.h"
 #ifdef AQ_DEBUG_IMGUI
 #include "PrefabAuthoring.h"               // T15 (b)(Editor のソースを Debug だけ直接コンパイルする)
 #include "ECS/PrefabSerializer.h"
@@ -180,7 +186,8 @@ namespace
 			"      T18 (b) remapAssetRefsPtr(全登録型)と、Editor の AssetMigration による参照の GUID への移行\n"
 			"      (逆変換での同値性・先頭のコメントと改行・BOM 付き)を一時フォルダで試す。\n"
 			"      T18 (c) Editor の AssetFileOps(フォルダ作成・名前の変更・移動・削除と .meta、断る条件、元に戻す処理、\n"
-			"      参照の走査、Registry と ResourceManager のキャッシュを消す処理)を一時フォルダで試す。\n");
+			"      参照の走査、Registry と ResourceManager のキャッシュを消す処理)を一時フォルダで試す。\n"
+			"      T19 波ゲージ(UIWaveGaugeJson の既定・streakWidth の下限・書き出しと読み直しの往復、KeyBoardType::Tab の値)を試す。\n");
 	}
 
 
@@ -8176,6 +8183,218 @@ namespace
 	}
 
 
+	/** T19 の試験データのファイル名(TEST_DATA_DIR の下) */
+	static constexpr const char* T19_WAVE_GAUGE_JSON = "T19_WaveGauge.json";
+
+	// 描画部品の排他(waveGauge と他の描画部品を 1 つの要素に持てない)は、UIObject::AddComponent が見るこのテンプレートで決まる
+	static_assert(aq::ui::kIsUIRenderComponent<aq::ui::UIWaveGaugeComponent>, "UIWaveGaugeComponent は描画部品(排他の対象)");
+
+
+	/** T19: Vector4 を 1 行の文字列にする(失敗の説明用) */
+	std::string WaveGaugeVec4ToString(const aq::math::Vector4& v)
+	{
+		return "(" + std::to_string(v.x) + ", " + std::to_string(v.y) + ", " + std::to_string(v.z) + ", " + std::to_string(v.w) + ")";
+	}
+
+
+	/**
+	 * T19: 2 つの波ゲージの部品のフィールドを比べ、違うものを「名前 期待 / 実際」で並べて返す(同じなら空)。
+	 * compareTime が false なら time は比べない。値は float で正確に表せるものを使うので == で比べる
+	 */
+	std::string DiffWaveGaugeFields(const aq::ui::UIWaveGaugeComponent& expected, const aq::ui::UIWaveGaugeComponent& actual, const bool compareTime)
+	{
+		std::string diff;
+		const auto addVec4 = [&diff](const char* name, const aq::math::Vector4& e, const aq::math::Vector4& a)
+			{
+				if (e.x != a.x || e.y != a.y || e.z != a.z || e.w != a.w) {
+					diff += std::string(" ") + name + " 期待 " + WaveGaugeVec4ToString(e) + " / 実際 " + WaveGaugeVec4ToString(a);
+				}
+			};
+		const auto addFloat = [&diff](const char* name, const float e, const float a)
+			{
+				if (e != a) {
+					diff += std::string(" ") + name + " 期待 " + std::to_string(e) + " / 実際 " + std::to_string(a);
+				}
+			};
+
+		if (expected.texturePath != actual.texturePath) {
+			diff += " texturePath 期待 \"" + expected.texturePath + "\" / 実際 \"" + actual.texturePath + "\"";
+		}
+		addVec4("color",      expected.color,      actual.color);
+		addVec4("glowColor",  expected.glowColor,  actual.glowColor);
+		addVec4("trailColor", expected.trailColor, actual.trailColor);
+		addFloat("fillAmount",    expected.fillAmount,    actual.fillAmount);
+		addFloat("trailAmount",   expected.trailAmount,   actual.trailAmount);
+		addFloat("waveAmplitude", expected.waveAmplitude, actual.waveAmplitude);
+		addFloat("waveFrequency", expected.waveFrequency, actual.waveFrequency);
+		addFloat("flowSpeed",     expected.flowSpeed,     actual.flowSpeed);
+		addFloat("streakWidth",   expected.streakWidth,   actual.streakWidth);
+		addFloat("cornerRadius",  expected.cornerRadius,  actual.cornerRadius);
+		if (compareTime) {
+			addFloat("time", expected.time, actual.time);
+		}
+		return diff;
+	}
+
+
+	/** T19: TestData/T19_WaveGauge.json に書いた値(ファイルと同じ値を持つ部品) */
+	aq::ui::UIWaveGaugeComponent MakeT19ExpectedWaveGauge()
+	{
+		aq::ui::UIWaveGaugeComponent gauge;
+		gauge.texturePath   = "Assets/UI/Textures/T19_WaveGauge.png";
+		gauge.color         = aq::math::Vector4(0.25f, 0.5f, 0.75f, 0.875f);
+		gauge.glowColor     = aq::math::Vector4(0.125f, 0.375f, 0.625f, 0.5f);
+		gauge.trailColor    = aq::math::Vector4(0.0625f, 0.1875f, 0.3125f, 0.25f);
+		gauge.fillAmount    = 0.625f;
+		gauge.trailAmount   = 0.75f;
+		gauge.waveAmplitude = 0.25f;
+		gauge.waveFrequency = 1.5f;
+		gauge.flowSpeed     = -2.0f;
+		gauge.streakWidth   = 0.125f;
+		gauge.cornerRadius  = 0.25f;
+		return gauge;
+	}
+
+
+	/**
+	 * T19 (a) ReadWaveGaugeFields: 試験データの全キーが書いた値になる。空の {} では既定のまま。streakWidth: 0 は下限(0.005)になる
+	 */
+	void RunWaveGaugeReadTest(TestResults& results)
+	{
+		using aq::ui::UIWaveGaugeComponent;
+
+		// 試験データ(全キーを既定と違う値で書いたもの)
+		{
+			const std::string name = "T19 (a) ReadWaveGaugeFields 全キー";
+			const std::string path = std::string(TEST_DATA_DIR) + "/" + T19_WAVE_GAUGE_JSON;
+			const JsonValue   root = aq::util::JsonParser::ParseFile(path.c_str());
+			if (!root["waveGauge"].IsObject()) {
+				Report(results, name, false, "試験データを読めない: " + path);
+			} else {
+				UIWaveGaugeComponent actual;
+				aq::ui::ReadWaveGaugeFields(root["waveGauge"], actual);
+				const std::string diff = DiffWaveGaugeFields(MakeT19ExpectedWaveGauge(), actual, true);
+				Report(results, name, diff.empty(), diff);
+			}
+		}
+
+		// 空の {} では §3.1 の既定(部品の既定値)のまま
+		{
+			UIWaveGaugeComponent actual;
+			aq::ui::ReadWaveGaugeFields(aq::util::JsonParser::ParseString("{}"), actual);
+			const std::string diff = DiffWaveGaugeFields(UIWaveGaugeComponent(), actual, true);
+			Report(results, "T19 (a) ReadWaveGaugeFields 空の {} は既定", diff.empty(), diff);
+		}
+
+		// 既定の値そのもの(設計書 §3.1 の表)
+		{
+			UIWaveGaugeComponent expected;
+			expected.color         = aq::math::Vector4(0.5f, 0.05f, 0.05f, 1.0f);
+			expected.glowColor     = aq::math::Vector4(1.0f, 0.5f, 0.3f, 1.0f);
+			expected.trailColor    = aq::math::Vector4(1.0f, 0.9f, 0.85f, 0.45f);
+			expected.fillAmount    = 1.0f;
+			expected.trailAmount   = 0.0f;
+			expected.time          = 0.0f;
+			expected.waveAmplitude = 0.12f;
+			expected.waveFrequency = 0.35f;
+			expected.flowSpeed     = 0.6f;
+			expected.streakWidth   = 0.06f;
+			expected.cornerRadius  = 0.5f;
+			const std::string diff = DiffWaveGaugeFields(expected, UIWaveGaugeComponent(), true);
+			Report(results, "T19 (a) 部品の既定値が §3.1 の表と同じ", diff.empty(), diff);
+		}
+
+		// streakWidth: 0 は下限になる(PS で 0 で割らないため)
+		{
+			UIWaveGaugeComponent actual;
+			aq::ui::ReadWaveGaugeFields(aq::util::JsonParser::ParseString("{\"streakWidth\": 0}"), actual);
+			const bool passed = (actual.streakWidth == UIWaveGaugeComponent::MIN_STREAK_WIDTH) && (actual.streakWidth == 0.005f);
+			Report(results, "T19 (a) ReadWaveGaugeFields streakWidth 0 は 0.005", passed,
+				passed ? std::string() : "実際 " + std::to_string(actual.streakWidth));
+		}
+	}
+
+
+	/**
+	 * T19 (b) WriteWaveGaugeFields → ReadWaveGaugeFields の往復: time 以外の全フィールドが同じで、time のキーは書かれない
+	 */
+	void RunWaveGaugeRoundTripTest(TestResults& results)
+	{
+		using aq::ui::UIWaveGaugeComponent;
+
+		UIWaveGaugeComponent source = MakeT19ExpectedWaveGauge();
+		source.time = 12.5f;   // 書かれないことを確かめるため、既定と違う値にしておく
+
+		const JsonValue written = aq::ui::WriteWaveGaugeFields(source);
+		Report(results, "T19 (b) WriteWaveGaugeFields time を書かない", !written.Contains("time"),
+			written.Contains("time") ? "time のキーがある" : std::string());
+
+		// 文字列にして読み直す(ファイルへの保存と同じ経路の表記を通す)
+		const JsonValue reread = aq::util::JsonParser::ParseString(aq::util::JsonSerializer::Stringify(written));
+		UIWaveGaugeComponent actual;
+		aq::ui::ReadWaveGaugeFields(reread, actual);
+		const std::string diff = DiffWaveGaugeFields(source, actual, false);
+		Report(results, "T19 (b) WriteWaveGaugeFields → ReadWaveGaugeFields の往復", diff.empty(), diff);
+		Report(results, "T19 (b) 読み直した time は既定のまま", actual.time == 0.0f,
+			actual.time == 0.0f ? std::string() : "実際 " + std::to_string(actual.time));
+	}
+
+
+	/**
+	 * T19 (c) KeyBoardType::Tab は Shift の次で、既存の値(Left = 0 … Shift)は変わっていない(keys の添字なので)
+	 */
+	void RunKeyBoardTabTest(TestResults& results)
+	{
+		using aq::hid::KeyBoardType;
+
+		struct KeyValueCase
+		{
+			const char*  name;
+			KeyBoardType key;
+			uint32_t     expected;
+		};
+		const KeyValueCase cases[] = {
+			{ "Left",   KeyBoardType::Left,    0 }, { "Right",  KeyBoardType::Right,   1 },
+			{ "Up",     KeyBoardType::Up,      2 }, { "Down",   KeyBoardType::Down,    3 },
+			{ "W",      KeyBoardType::W,       4 }, { "A",      KeyBoardType::A,       5 },
+			{ "S",      KeyBoardType::S,       6 }, { "D",      KeyBoardType::D,       7 },
+			{ "G",      KeyBoardType::G,       8 }, { "Space",  KeyBoardType::Space,   9 },
+			{ "Enter",  KeyBoardType::Enter,  10 }, { "Escape", KeyBoardType::Escape, 11 },
+			{ "Num1",   KeyBoardType::Num1,   12 }, { "Num2",   KeyBoardType::Num2,   13 },
+			{ "Num3",   KeyBoardType::Num3,   14 }, { "Num4",   KeyBoardType::Num4,   15 },
+			{ "Shift",  KeyBoardType::Shift,  16 },
+		};
+
+		std::string detail;
+		for (const KeyValueCase& c : cases) {
+			const uint32_t actual = static_cast<uint32_t>(c.key);
+			if (actual != c.expected) {
+				detail += std::string(" ") + c.name + " 期待 " + std::to_string(c.expected) + " / 実際 " + std::to_string(actual);
+			}
+		}
+		Report(results, "T19 (c) KeyBoardType の既存の値が変わらない", detail.empty(), detail);
+
+		const uint32_t tab   = static_cast<uint32_t>(KeyBoardType::Tab);
+		const uint32_t shift = static_cast<uint32_t>(KeyBoardType::Shift);
+		Report(results, "T19 (c) KeyBoardType::Tab は Shift の次", tab == shift + 1,
+			tab == shift + 1 ? std::string() : "Tab " + std::to_string(tab) + " / Shift " + std::to_string(shift));
+	}
+
+
+	/**
+	 * T19 波ゲージ(W1。全構成)
+	 *
+	 * UIDocumentLoader::Load は UIContext(GPU のパイプラインを作る)が要るので使わず、
+	 * UIWaveGaugeJson の純粋な関数を直接試す。画面も Engine も作らない
+	 */
+	void RunWaveGaugeTests(TestResults& results)
+	{
+		RunWaveGaugeReadTest(results);
+		RunWaveGaugeRoundTripTest(results);
+		RunKeyBoardTabTest(results);
+	}
+
+
 	int RunSelfTest(const Options& options)
 	{
 		// コンポーネントの登録(Application::Initialize と同じ順)
@@ -8233,6 +8452,7 @@ namespace
 		std::printf("        T17 (a) / (b) / (c): AQ_DEBUG_IMGUI が無い構成(Release)なので行わない(LevelEditModel が無い)\n");
 #endif
 		RunAssetGuidTests(results, options.assetsPath);
+		RunWaveGaugeTests(results);
 
 		std::printf("[selftest] PASS %u / FAIL %u / XFAIL %u / XPASS %u\n",
 			results.passCount, results.failCount, results.xfailCount, results.xpassCount);

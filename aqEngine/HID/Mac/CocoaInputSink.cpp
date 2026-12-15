@@ -31,6 +31,7 @@ namespace aq
 				kVK_ANSI_3      = 0x14,
 				kVK_ANSI_4      = 0x15,
 				kVK_Return      = 0x24,
+				kVK_Tab         = 0x30,
 				kVK_Space       = 0x31,
 				kVK_Escape      = 0x35,
 				kVK_LeftArrow   = 0x7B,
@@ -72,6 +73,8 @@ namespace aq
 				{ KeyBoardType::Num2,   kVK_ANSI_2     },
 				{ KeyBoardType::Num3,   kVK_ANSI_3     },
 				{ KeyBoardType::Num4,   kVK_ANSI_4     },
+
+				{ KeyBoardType::Tab,    kVK_Tab        },
 			};
 
 

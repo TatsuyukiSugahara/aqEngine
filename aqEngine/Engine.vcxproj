@@ -499,6 +499,7 @@
     <ClCompile Include="UI\Rendering\UIRenderPipeline.cpp" />
     <ClCompile Include="UI\Resource\UIDocumentLoader.cpp" />
     <ClCompile Include="UI\Resource\UIDocumentSerializer.cpp" />
+    <ClCompile Include="UI\Resource\UIWaveGaugeJson.cpp" />
     <ClCompile Include="Sound\SoundEngine.cpp" />
     <ClCompile Include="Sound\NullSoundBackend.cpp" />
     <ClCompile Include="Sound\SoundClip.cpp" />
@@ -841,6 +842,7 @@
     <ClInclude Include="UI\Component\UIImageComponent.h" />
     <ClInclude Include="UI\Component\UINineSliceComponent.h" />
     <ClInclude Include="UI\Component\UICircleGaugeComponent.h" />
+    <ClInclude Include="UI\Component\UIWaveGaugeComponent.h" />
     <ClInclude Include="UI\Component\UIAnimationComponent.h" />
     <ClInclude Include="UI\Screen\UIScreen.h" />
     <ClInclude Include="UI\Screen\UIScreenManager.h" />
@@ -856,6 +858,7 @@
     <ClInclude Include="UI\Animation\UIAnimationSystem.h" />
     <ClInclude Include="UI\Resource\UIDocumentLoader.h" />
     <ClInclude Include="UI\Resource\UIDocumentSerializer.h" />
+    <ClInclude Include="UI\Resource\UIWaveGaugeJson.h" />
     <ClInclude Include="UI\Component\UITextComponent.h" />
     <ClInclude Include="Util\CRC32.h" />
     <ClInclude Include="Util\GameTimer.h" />

@@ -6,10 +6,12 @@
 #include "UI/Component/UIImageComponent.h"
 #include "UI/Component/UINineSliceComponent.h"
 #include "UI/Component/UICircleGaugeComponent.h"
+#include "UI/Component/UIWaveGaugeComponent.h"
 #include "UI/Component/UIButtonComponent.h"
 #include "UI/Component/UITextComponent.h"
 #include "UI/Component/UIAnimationComponent.h"
 #include "UI/Animation/UIAnimationSerializer.h"
+#include "UI/Resource/UIWaveGaugeJson.h"
 #include "Util/SimpleJson.h"
 #include "Graphics/IShaderResourceView.h"
 
@@ -249,6 +251,26 @@ namespace aq
 				}
 			}
 
+			void ApplyWaveGauge(UIObject& obj, const util::JsonValue& j)
+			{
+				if (!obj.HasComponent<UIWaveGaugeComponent>() && obj.HasRenderComponent())
+				{
+					EnginePrintf("[UIDocument] node '%s': render component 'waveGauge' rejected (already has another render component)\n",
+					             std::string(obj.GetName()).c_str());
+					return;
+				}
+
+				auto* wg = obj.HasComponent<UIWaveGaugeComponent>()
+				           ? obj.GetComponent<UIWaveGaugeComponent>()
+				           : obj.AddComponent<UIWaveGaugeComponent>();
+
+				// フィールド (texturePath・streakWidth の下限まで) は UIWaveGaugeJson に任せ、
+				// テクスチャの読み込みだけここで行う (circleGauge と同じ扱い)
+				ReadWaveGaugeFields(j, *wg);
+				if (!j["texture"].IsNull())
+					wg->texture = LoadTex(wg->texturePath);
+			}
+
 			void ApplyButton(UIObject& obj, const util::JsonValue& j)
 			{
 				auto* btn = obj.HasComponent<UIButtonComponent>()
@@ -303,6 +325,7 @@ namespace aq
 				if (!comps["image"].IsNull())       ApplyImage      (obj, comps["image"]);
 				if (!comps["nineSlice"].IsNull())   ApplyNineSlice  (obj, comps["nineSlice"]);
 				if (!comps["circleGauge"].IsNull()) ApplyCircleGauge(obj, comps["circleGauge"]);
+				if (!comps["waveGauge"].IsNull())   ApplyWaveGauge  (obj, comps["waveGauge"]);
 				if (!comps["button"].IsNull())      ApplyButton     (obj, comps["button"]);
 				if (!comps["text"].IsNull())        ApplyText       (obj, comps["text"]);
 			}

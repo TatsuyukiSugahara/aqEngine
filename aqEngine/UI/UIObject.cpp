@@ -3,6 +3,7 @@
 #include "Component/UIImageComponent.h"
 #include "Component/UINineSliceComponent.h"
 #include "Component/UICircleGaugeComponent.h"
+#include "Component/UIWaveGaugeComponent.h"
 #include <cassert>
 
 namespace aq
@@ -20,7 +21,8 @@ namespace aq
 		{
 			return HasComponent<UIImageComponent>()
 			       || HasComponent<UINineSliceComponent>()
-			       || HasComponent<UICircleGaugeComponent>();
+			       || HasComponent<UICircleGaugeComponent>()
+			       || HasComponent<UIWaveGaugeComponent>();
 		}
 
 
