@@ -142,9 +142,9 @@ namespace aq
 		}
 
 
-		void AnimationClip::ComposeSkinning(const LocalPose&                  pose,
-		                                     const std::vector<res::BoneData>& bones,
-		                                     std::vector<math::Matrix4x4>&     outMatrices)
+		void AnimationClip::ComposeGlobal(const LocalPose&                  pose,
+		                                  const std::vector<res::BoneData>& bones,
+		                                  std::vector<math::Matrix4x4>&     outGlobals)
 		{
 			const uint32_t boneCount = static_cast<uint32_t>(std::min(bones.size(), pose.size()));
 
@@ -164,18 +164,28 @@ namespace aq
 			}
 
 			// ─── Step 2: グローバル行列を累積 (親が子より前に並んでいる前提) ───
-			outMatrices.resize(boneCount);
+			outGlobals.resize(boneCount);
 			for (uint32_t boneNo = 0; boneNo < boneCount; ++boneNo) {
 				if (bones[boneNo].parentIndex < 0) {
-					outMatrices[boneNo] = localMatrices[boneNo];
+					outGlobals[boneNo] = localMatrices[boneNo];
 				} else {
-					outMatrices[boneNo].Mull(
+					outGlobals[boneNo].Mull(
 						localMatrices[boneNo],
-						outMatrices[static_cast<uint32_t>(bones[boneNo].parentIndex)]);
+						outGlobals[static_cast<uint32_t>(bones[boneNo].parentIndex)]);
 				}
 			}
+		}
+
+
+		void AnimationClip::ComposeSkinning(const LocalPose&                  pose,
+		                                     const std::vector<res::BoneData>& bones,
+		                                     std::vector<math::Matrix4x4>&     outMatrices)
+		{
+			// ─── Step 1・2: グローバル行列 (モデルの空間) ─────────────────────
+			ComposeGlobal(pose, bones, outMatrices);
 
 			// ─── Step 3: 逆バインドポーズを乗算してスキニング行列を得る ────────
+			const uint32_t boneCount = static_cast<uint32_t>(outMatrices.size());
 			for (uint32_t boneNo = 0; boneNo < boneCount; ++boneNo) {
 				math::Matrix4x4 skinMatrix;
 				skinMatrix.Mull(bones[boneNo].inverseBindPose, outMatrices[boneNo]);

@@ -290,6 +290,7 @@
     <ClCompile Include="Link\LinkService.cpp" />
     <ClCompile Include="Link\LinkCommands.cpp" />
     <ClCompile Include="Component\AnimationComponentSystem.cpp" />
+    <ClCompile Include="Component\SpringBoneComponentSystem.cpp" />
     <ClCompile Include="Component\BodyComponentSystem.cpp" />
     <ClCompile Include="Component\DecalComponent.cpp" />
     <ClCompile Include="Component\TransformComponentSystem.cpp" />
@@ -556,6 +557,7 @@
     <ClInclude Include="Link\LinkService.h" />
     <ClInclude Include="Link\LinkCommands.h" />
     <ClInclude Include="Component\AnimationComponentSystem.h" />
+    <ClInclude Include="Component\SpringBoneComponentSystem.h" />
     <ClInclude Include="Component\BodyComponentSystem.h" />
     <ClInclude Include="Component\InstancedStaticMeshComponentSystem.h" />
     <ClInclude Include="Component\InstancedPointListComponentSystem.h" />

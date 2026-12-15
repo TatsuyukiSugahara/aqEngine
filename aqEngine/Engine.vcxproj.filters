@@ -268,6 +268,9 @@
     <ClCompile Include="Component\AnimationComponentSystem.cpp">
       <Filter>Component</Filter>
     </ClCompile>
+    <ClCompile Include="Component\SpringBoneComponentSystem.cpp">
+      <Filter>Component</Filter>
+    </ClCompile>
     <ClCompile Include="Component\BodyComponentSystem.cpp">
       <Filter>Component</Filter>
     </ClCompile>
@@ -980,6 +983,9 @@
       <Filter>Link</Filter>
     </ClInclude>
     <ClInclude Include="Component\AnimationComponentSystem.h">
+      <Filter>Component</Filter>
+    </ClInclude>
+    <ClInclude Include="Component\SpringBoneComponentSystem.h">
       <Filter>Component</Filter>
     </ClInclude>
     <ClInclude Include="Component\BodyComponentSystem.h">

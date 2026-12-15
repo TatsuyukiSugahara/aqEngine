@@ -9,6 +9,7 @@
 #include "UI/Input/UIInputSystem.h"
 #include "UI/Rendering/UIBatchRenderer.h"
 #include "Component/AnimationComponentSystem.h"
+#include "Component/SpringBoneComponentSystem.h"
 #include "Component/ParticleComponentSystem.h"
 #include "ECS/SpawnSystem.h"
 // エンジン既定のリソースバンク登録(RegisterEngineResourceBanks)で要る型とローダー。
@@ -904,6 +905,7 @@ namespace aq
 	{
 		aq::ecs::EntityContext::Get().AddSystem<aq::ecs::HierarcicalTransformSystem>();
 		aq::ecs::EntityContext::Get().AddSystem<aq::ecs::AnimationSystem>();
+		aq::ecs::EntityContext::Get().AddSystem<aq::ecs::SpringBoneSystem>();
 		aq::ecs::EntityContext::Get().AddSystem<aq::ecs::SpawnSystem>();
 		aq::ecs::EntityContext::Get().AddSystem<aq::level::LevelStreamSystem>();
 		aq::ecs::EntityContext::Get().AddSystem<aq::ecs::ParticleSystem>();
@@ -911,6 +913,10 @@ namespace aq
 
 		aq::ecs::EntityContext::Get().AddDependency<aq::ecs::RenderSystem, aq::ecs::HierarcicalTransformSystem>();
 		aq::ecs::EntityContext::Get().AddDependency<aq::ecs::RenderSystem, aq::ecs::AnimationSystem>();
+		// 揺れものはアニメが混ぜ終えた姿勢とワールドの変換を読み、骨の行列を差し替える。描画の構築の前に済ませる
+		aq::ecs::EntityContext::Get().AddDependency<aq::ecs::SpringBoneSystem, aq::ecs::AnimationSystem>();
+		aq::ecs::EntityContext::Get().AddDependency<aq::ecs::SpringBoneSystem, aq::ecs::HierarcicalTransformSystem>();
+		aq::ecs::EntityContext::Get().AddDependency<aq::ecs::RenderSystem, aq::ecs::SpringBoneSystem>();
 		// パーティクルはワールド変換確定後に更新し、描画構築前に済ませる
 		aq::ecs::EntityContext::Get().AddDependency<aq::ecs::ParticleSystem, aq::ecs::HierarcicalTransformSystem>();
 		aq::ecs::EntityContext::Get().AddDependency<aq::ecs::RenderSystem, aq::ecs::ParticleSystem>();

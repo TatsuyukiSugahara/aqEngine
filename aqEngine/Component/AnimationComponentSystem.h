@@ -139,6 +139,15 @@ namespace aq
 			float GetPlaySpeed()   const { return playSpeed_; }
 			void  SetPlaySpeed(float speed) { playSpeed_ = speed; }
 
+			/**
+			 * 直前の Update で混ぜ終えた表示の姿勢 (レイヤーまで) を取る
+			 *
+			 * 揺れもの (SpringBoneSystem) が目標の姿勢にする。AnimationSystem の後に読むこと。
+			 * @param bones 今の骨の配列
+			 * @return 覚えたときの骨の配列・数が bones と同じなら姿勢。まだ無い・骨が違うなら nullptr
+			 */
+			const aq::graphics::LocalPose* GetLastPose(const std::vector<aq::res::BoneData>& bones) const;
+
 			void Update(float deltaTime, SkeletalMeshComponent* skelMeshComp);
 
 			// JSON シリアライズ（{ playSpeed, clips:[{name,path}] }）。

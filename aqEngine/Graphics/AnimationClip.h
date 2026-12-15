@@ -72,9 +72,22 @@ namespace aq
 			                     LocalPose&                        outPose) const;
 
 			/**
+			 * ローカルの姿勢から骨ごとのグローバルの行列 (モデルの空間) を作る
+			 *
+			 * ローカルの行列 (大きさ × 回転 × 位置。キーの無い骨は単位行列) を親から累積する
+			 * (親が子より前に並んでいる前提)。ComposeSkinning の前半。
+			 * @param pose       骨ごとのローカルの姿勢 (骨の数と同じ要素数)
+			 * @param bones      骨の配列 (親の番号)
+			 * @param outGlobals 骨の数の行列が書き込まれる
+			 */
+			static void ComposeGlobal(const LocalPose&                  pose,
+			                          const std::vector<res::BoneData>& bones,
+			                          std::vector<math::Matrix4x4>&     outGlobals);
+
+			/**
 			 * ローカルの姿勢からスキニング行列を作る
 			 *
-			 * 親から累積してグローバルの行列にし (親が子より前に並んでいる前提)、逆バインドポーズを掛ける。
+			 * ComposeGlobal でグローバルの行列にし、逆バインドポーズを掛ける。
 			 * @param pose        骨ごとのローカルの姿勢 (骨の数と同じ要素数)
 			 * @param bones       骨の配列 (親の番号・逆バインドポーズ)
 			 * @param outMatrices 骨の数の行列が書き込まれる

@@ -71,6 +71,8 @@ namespace aq
 			                ShaderType shaderType = ShaderType::SkeletalModelLit);
 
 			void SetLocalMatrix(const math::Matrix4x4& localMatrix);
+			/** モデルの向き補正などのローカルの行列 (Update でワールドの行列の先頭に掛ける) */
+			const math::Matrix4x4& GetLocalMatrix() const { return localMatrix_; }
 			void Update(const math::Vector3& translation, const math::Quaternion& rotation, const math::Vector3& scale);
 
 			void SetTexture(rendering::TextureSlot slot, res::RefGPUResource resource);

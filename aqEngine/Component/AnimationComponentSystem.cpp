@@ -706,6 +706,15 @@ namespace aq
 		}
 
 
+		const aq::graphics::LocalPose* AnimationComponent::GetLastPose(const std::vector<aq::res::BoneData>& bones) const
+		{
+			if (lastPoseBones_ != &bones) return nullptr;
+			if (lastPoseBoneCount_ != static_cast<uint32_t>(bones.size())) return nullptr;
+			if (static_cast<uint32_t>(lastFinalPose_.size()) != lastPoseBoneCount_) return nullptr;
+			return &lastFinalPose_;
+		}
+
+
 		void AnimationSystem::Update()
 		{
 			const float deltaTime = aq::Engine::GetDeltaTime();
