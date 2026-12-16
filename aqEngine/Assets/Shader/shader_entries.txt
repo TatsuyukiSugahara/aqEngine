@@ -10,9 +10,9 @@
 #  "#" 始まりの行と空行は無視される。
 #
 #  内容は aqEngine/Assets/Shader/*.fx の実体 (エントリ関数の定義) を全走査して作成した。
-#  .fx = 42 本 / うちエントリを持つもの 37 本 / インクルード専用 5 本
+#  .fx = 48 本 / うちエントリを持つもの 43 本 / インクルード専用 5 本
 #  (Common.fx, Lighting.fx, PBRFunctions.fx, ShadowSampling.fx, Tonemap.fx)。
-#  エントリ総数 = 60。
+#  エントリ総数 = 70。
 #
 #  ここに載っていないエントリは .spv が生成されない。実行時コンパイルを持たない
 #  Mac / iOS ではそのシェーダを作れないので、**.fx にエントリを足したらこの表にも足すこと**。
@@ -96,4 +96,6 @@ UISDFText.fx          VSMain     vs   # [未参照]
 UISDFText.fx          PSMain     ps   # [参照] UI/Rendering/UIRenderPipeline.cpp
 UISprite.fx           VSMain     vs   # [参照] UI/Rendering/UIRenderPipeline.cpp
 UISprite.fx           PSMain     ps   # [参照] UI/Rendering/UIRenderPipeline.cpp
+UIWaveGauge.fx        VSMain     vs   # [未参照]
+UIWaveGauge.fx        PSMain     ps   # [参照] UI/Rendering/UIRenderPipeline.cpp
 Vignette.fx           main       cs   # [参照] Sample/Application/VignettePass.cpp

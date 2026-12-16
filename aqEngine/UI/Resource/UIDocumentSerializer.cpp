@@ -6,10 +6,12 @@
 #include "UI/Component/UIImageComponent.h"
 #include "UI/Component/UINineSliceComponent.h"
 #include "UI/Component/UICircleGaugeComponent.h"
+#include "UI/Component/UIWaveGaugeComponent.h"
 #include "UI/Component/UIButtonComponent.h"
 #include "UI/Component/UITextComponent.h"
 #include "UI/Component/UIAnimationComponent.h"
 #include "UI/Animation/UIAnimationSerializer.h"
+#include "UI/Resource/UIWaveGaugeJson.h"
 #include "Util/SimpleJson.h"
 
 namespace aq
@@ -172,6 +174,12 @@ namespace aq
 				return j;
 			}
 
+			JV SerializeWaveGauge(const UIWaveGaugeComponent* wg)
+			{
+				// time は書かない (UIWaveGaugeJson がローダーと同じ並びで書く)
+				return WriteWaveGaugeFields(*wg);
+			}
+
 			JV SerializeButton(const UIButtonComponent* btn)
 			{
 				JV j = JV::MakeObject();
@@ -214,11 +222,12 @@ namespace aq
 					comps.Set("canvas",     SerializeCanvas(c));
 
 				// 描画コンポーネントは 1 つまで (設計書 §2.1)。複数持つノードは
-				// Image → NineSlice → CircleGauge の順で先頭 1 つだけ保存する
+				// Image → NineSlice → CircleGauge → WaveGauge の順で先頭 1 つだけ保存する
 				auto* img = obj->GetComponent<UIImageComponent>();
 				auto* ns  = obj->GetComponent<UINineSliceComponent>();
 				auto* cg  = obj->GetComponent<UICircleGaugeComponent>();
-				const int renderComponentCount = (img ? 1 : 0) + (ns ? 1 : 0) + (cg ? 1 : 0);
+				auto* wg  = obj->GetComponent<UIWaveGaugeComponent>();
+				const int renderComponentCount = (img ? 1 : 0) + (ns ? 1 : 0) + (cg ? 1 : 0) + (wg ? 1 : 0);
 				if (renderComponentCount > 1)
 				{
 					EnginePrintf("[UIDocument] node '%s': has multiple render components; only the first is saved\n",
@@ -230,6 +239,8 @@ namespace aq
 					comps.Set("nineSlice",  SerializeNineSlice(ns));
 				else if (cg)
 					comps.Set("circleGauge", SerializeCircleGauge(cg));
+				else if (wg)
+					comps.Set("waveGauge",  SerializeWaveGauge(wg));
 
 				if (auto* btn = obj->GetComponent<UIButtonComponent>())
 					comps.Set("button",     SerializeButton(btn));

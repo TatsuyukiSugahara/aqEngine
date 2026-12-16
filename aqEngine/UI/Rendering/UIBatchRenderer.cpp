@@ -8,6 +8,7 @@
 #include "UI/Component/UIImageComponent.h"
 #include "UI/Component/UINineSliceComponent.h"
 #include "UI/Component/UICircleGaugeComponent.h"
+#include "UI/Component/UIWaveGaugeComponent.h"
 #include "UI/Component/UICanvasComponent.h"
 #include "UI/Component/UITextComponent.h"
 #include "UI/Font/FontAssetCache.h"
@@ -307,6 +308,38 @@ namespace aq
 				items_.push_back(std::move(item));
 			}
 
+			// UIWaveGaugeComponent
+			if (auto* wg = obj->GetComponent<UIWaveGaugeComponent>())
+			{
+				UIRenderItem item;
+				item.texture       = wg->texture;
+				item.shaderType    = UIShaderType::WaveGauge;
+				item.sortKey       = sortKey;
+				item.isTransparent = (wg->color.w < 1.f);
+
+				// 部品の値を描画スレッドへ値で写す (部品への参照は渡さない)
+				WaveGaugeParams& params = item.waveGauge;
+				params.glowColor   = wg->glowColor;
+				params.trailColor  = wg->trailColor;
+				params.fill        = wg->fillAmount;
+				params.trail       = wg->trailAmount;
+				params.time        = wg->time;
+				// 丸みと波の周期を高さ基準にするため、棒の長さと高さの比を渡す
+				params.aspect      = (transform->worldRect.h > 0.f) ? (transform->worldRect.w / transform->worldRect.h) : 1.f;
+				params.amplitude   = wg->waveAmplitude;
+				params.frequency   = wg->waveFrequency;
+				params.speed       = wg->flowSpeed;
+				params.streakWidth = wg->streakWidth;
+				params.corner      = wg->cornerRadius;
+
+				// 波ゲージは常に fillAmount=1 でクワッドを生成し、PS で切る (UV を縮めると波も縮むため)
+				GenerateQuad(transform->worldRect, {0.f, 0.f, 1.f, 1.f},
+					wg->color, canvasRes, 1.f, FillDirection::Right,
+					item.vertices, item.indices,
+					transform->rotation, pivotPx);
+				items_.push_back(std::move(item));
+			}
+
 			// UITextComponent
 			if (auto* txt = obj->GetComponent<UITextComponent>())
 			{
@@ -499,12 +532,13 @@ namespace aq
 
 			for (const auto& item : items_)
 			{
-				// CircleGauge / SdfText は CB パラメータが異なるため常に新しい DrawRange を作る
+				// CircleGauge / SdfText / WaveGauge は CB パラメータが異なるため常に新しい DrawRange を作る
 				bool needNewRange = (currentRange == nullptr)
 					|| (currentRange->shaderType != item.shaderType)
 					|| (currentRange->texture    != item.texture)
 					|| (item.shaderType == UIShaderType::CircleGauge)
-					|| (item.shaderType == UIShaderType::SdfText);
+					|| (item.shaderType == UIShaderType::SdfText)
+					|| (item.shaderType == UIShaderType::WaveGauge);
 
 				if (needNewRange)
 				{
@@ -517,6 +551,7 @@ namespace aq
 					range.startAngle  = item.startAngle;
 					range.clockwise   = item.clockwise;
 					range.sdfText     = item.sdfText;
+					range.waveGauge   = item.waveGauge;
 					payload->drawRanges.push_back(range);
 					currentRange = &payload->drawRanges.back();
 				}

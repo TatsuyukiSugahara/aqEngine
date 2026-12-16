@@ -1,0 +1,18 @@
+// T19 波ゲージの JSON の試験用データ(UI波ゲージ設計.md §6)。
+//   waveGauge: §3.1 の全キー(time を除く。JSON に書かない)を既定と違う値で書いたもの。
+//   値は float で正確に表せるもの(2 進の小数)にして、読み直しを == で比べる。
+{
+  "waveGauge": {
+    "texture": "Assets/UI/Textures/T19_WaveGauge.png",
+    "color": [0.25, 0.5, 0.75, 0.875],
+    "glowColor": [0.125, 0.375, 0.625, 0.5],
+    "trailColor": [0.0625, 0.1875, 0.3125, 0.25],
+    "fillAmount": 0.625,
+    "trailAmount": 0.75,
+    "waveAmplitude": 0.25,
+    "waveFrequency": 1.5,
+    "flowSpeed": -2.0,
+    "streakWidth": 0.125,
+    "cornerRadius": 0.25
+  }
+}

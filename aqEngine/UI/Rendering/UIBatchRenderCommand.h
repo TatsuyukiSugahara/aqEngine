@@ -23,6 +23,8 @@ namespace aq
 			float clockwise  = 1.f;
 			// SdfText 専用 (shaderType == SdfText の時のみ有効)
 			SdfTextParams sdfText;
+			// WaveGauge 専用 (shaderType == WaveGauge の時のみ有効)
+			WaveGaugeParams waveGauge;
 		};
 
 		// フレームの全 UI バッチデータ (ヒープ確保; shared_ptr で Command に渡す)

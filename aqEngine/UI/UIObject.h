@@ -13,11 +13,12 @@ namespace aq
 {
 	namespace ui
 	{
-		// 描画コンポーネント (Image / NineSlice / CircleGauge) の排他判定用。
+		// 描画コンポーネント (Image / NineSlice / CircleGauge / WaveGauge) の排他判定用。
 		// UIObject.h からは各コンポーネントのヘッダを include しないため、前方宣言 + 特殊化で表す。
 		class UIImageComponent;
 		class UINineSliceComponent;
 		class UICircleGaugeComponent;
+		class UIWaveGaugeComponent;
 
 		template<class T>
 		inline constexpr bool kIsUIRenderComponent = false;
@@ -25,6 +26,7 @@ namespace aq
 		template<> inline constexpr bool kIsUIRenderComponent<UIImageComponent>       = true;
 		template<> inline constexpr bool kIsUIRenderComponent<UINineSliceComponent>   = true;
 		template<> inline constexpr bool kIsUIRenderComponent<UICircleGaugeComponent> = true;
+		template<> inline constexpr bool kIsUIRenderComponent<UIWaveGaugeComponent>   = true;
 
 
 		// UIObject: コンポーネントを保持する UI ツリーノード。
@@ -62,7 +64,7 @@ namespace aq
 			template<typename T>
 			bool HasComponent() const { return GetComponent<T>() != nullptr; }
 
-			// Image / NineSlice / CircleGauge のいずれかを持っていれば true (排他判定用)
+			// Image / NineSlice / CircleGauge / WaveGauge のいずれかを持っていれば true (排他判定用)
 			bool HasRenderComponent() const;
 
 			// ---- 子 UIObject ----

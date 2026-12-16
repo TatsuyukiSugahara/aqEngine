@@ -13,9 +13,10 @@ namespace aq
 	namespace ui
 	{
 		struct UIVertex;
+		struct WaveGaugeParams;
 
 		// UI 描画パイプライン。
-		// シェーダー / 動的 VB・IB / サンプラー / CircleGauge 用 CB を保持する。
+		// シェーダー / 動的 VB・IB / サンプラー / CircleGauge・SdfText・WaveGauge 用 CB を保持する。
 		// UIBatchRenderer が所有し、UIBatchPayload に非所有ポインタ (pipeline*) を渡す。
 		// UIBatchRenderCommand::Execute() からレンダースレッド上で呼ばれる。
 		class UIRenderPipeline
@@ -39,7 +40,7 @@ namespace aq
 			// VS / IA / VB / IB / サンプラーをバインド
 			void BindCommon(graphics::RenderContext& ctx);
 
-			// PS をバインド (Standard / CircleGauge / SdfText)
+			// PS をバインド (Standard / CircleGauge / SdfText / WaveGauge)
 			void BindPS(graphics::RenderContext& ctx, UIShaderType type);
 
 			// CircleGauge 用 CB を更新して PS スロット 0 にバインド
@@ -50,16 +51,22 @@ namespace aq
 			void UpdateSdfTextCB(graphics::RenderContext& ctx,
 			                     const struct SdfTextParams& params);
 
+			// WaveGauge 用 CB (80 バイト) を更新して PS スロット 0 にバインド
+			void UpdateWaveGaugeCB(graphics::RenderContext& ctx,
+			                       const WaveGaugeParams& params);
+
 		private:
 			std::unique_ptr<graphics::IShader>         vs_;
 			std::unique_ptr<graphics::IShader>         standardPS_;
 			std::unique_ptr<graphics::IShader>         circleGaugePS_;
 			std::unique_ptr<graphics::IShader>         sdfTextPS_;
+			std::unique_ptr<graphics::IShader>         waveGaugePS_;
 			std::unique_ptr<graphics::IVertexBuffer>   vb_;          // DYNAMIC
 			std::unique_ptr<graphics::IIndexBuffer>    ib_;          // DYNAMIC, R16_UINT
 			std::unique_ptr<graphics::ISamplerState>   sampler_;
 			std::unique_ptr<graphics::IConstantBuffer> gaugeCB_;
 			std::unique_ptr<graphics::IConstantBuffer> sdfTextCB_;
+			std::unique_ptr<graphics::IConstantBuffer> waveGaugeCB_;
 			bool                                       ready_ = false;
 		};
 

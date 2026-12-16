@@ -87,6 +87,7 @@ namespace aq
 			Standard,     // 通常スプライト / NineSlice
 			CircleGauge,  // 円形ゲージ専用 PS
 			SdfText,      // MSDF フォントレンダリング
+			WaveGauge,    // 波ゲージ専用 PS (UIWaveGauge.fx)
 		};
 
 

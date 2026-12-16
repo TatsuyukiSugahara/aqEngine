@@ -46,6 +46,7 @@ namespace aq
 				{ KeyBoardType::Num4,   DIK_4      },
 
 				{ KeyBoardType::Shift,  DIK_LSHIFT },   // 右の Shift は Poll で足す
+				{ KeyBoardType::Tab,    DIK_TAB    },
 			};
 		}
 

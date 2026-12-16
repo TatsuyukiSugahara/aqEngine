@@ -16,6 +16,7 @@ namespace aq
 			Space, Enter, Escape,
 			Num1, Num2, Num3, Num4,
 			Shift,   // 左右どちらの Shift でも押下(02_HID設計.md §6)
+			Tab,     // 末尾に足す(途中に入れると以降の値 = keys の添字がずれる。UI波ゲージ設計.md §2.2)
 		};
 
 		// キーボード状態。keys は KeyBoardType 順で、押下中は 0x80 が立つ(DirectInput 互換)。
