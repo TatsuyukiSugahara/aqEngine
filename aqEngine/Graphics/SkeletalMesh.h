@@ -92,6 +92,15 @@ namespace aq
 			void SetSpecular(float v)  { pbrMaterialCB_.specular  = v; }
 			// 擬似半透明（ディファード）。1.0=不透明, 0.0=透明。SkeletalPBRLit シェーダー時のみ有効。
 			void SetTranslucent(float v) { pbrMaterialCB_.dither   = v; }
+
+			/**
+			 * テクスチャの色へ一様な色を重ねる (G-Buffer の色 = lerp(テクスチャの色, rgba.rgb, rgba.a))。
+			 * a = 0 で重ねない (既定)、a = 1 で一様な色。光と陰はそのまま付く。
+			 * SkeletalPBRLit シェーダー時のみ有効 (forward の SkeletalModelLit では何もしない)。読み込みの前に呼んでもよい。
+			 * @param rgba 重ねる色 (rgb) と強さ (a。[0,1])
+			 */
+			void SetTintColor(const math::Vector4& rgba) { pbrMaterialCB_._extra[PBR_SKELETAL_TINT_INDEX] = rgba; }
+			const math::Vector4& GetTintColor() const    { return pbrMaterialCB_._extra[PBR_SKELETAL_TINT_INDEX]; }
 			void SetMetallicRoughnessTex(res::RefGPUResource r)
 			{
 				SetTexture(rendering::TextureSlot::MetallicRoughness, r);
@@ -131,7 +140,7 @@ namespace aq
 			void                 SetParameter(uint32_t index, const math::Vector4& v)
 			{
 				materialCB_.params[index] = v;
-				if (index < 7) pbrMaterialCB_._extra[index] = v;
+				if (index < PBR_SKELETAL_TINT_INDEX) pbrMaterialCB_._extra[index] = v;   // [PBR_SKELETAL_TINT_INDEX] は SetTintColor が使う
 			}
 			void ForEachParameter(const std::function<void(uint32_t, math::Vector4&)>& fn)
 			{

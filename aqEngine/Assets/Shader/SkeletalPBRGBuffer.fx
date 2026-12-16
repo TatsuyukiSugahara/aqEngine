@@ -108,6 +108,10 @@ PSOutput PSMain(PSInput input)
 
     float3 baseColor = baseColorTex.Sample(samp, input.uv).rgb;
 
+    // 色の重ね (SkeletalMesh::SetTintColor)。a = 0 (既定) で変わらない
+    const float4 tint = _extra[PBR_SKELETAL_TINT_INDEX];
+    baseColor = lerp(baseColor, tint.rgb, saturate(tint.a));
+
     float3 N;
     if (PBR_HasNormalMap())
         N = TBNToWorld(DecodeNM(normalTex.Sample(samp, input.uv).rg), input.T, input.B, input.N);

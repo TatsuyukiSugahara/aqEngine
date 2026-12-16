@@ -121,8 +121,11 @@ namespace aq
 			float         specular      = 0.5f;    // 誘電体 F0 スケール (0.5 → F0=0.04)
 			float         dither        = 1.0f;    // [0,1]: 1=不透明, 0=透明（スクリーンスペース ディザで擬似半透明）
 			float         _pad[2]       = {};
-			math::Vector4 _extra[7]     = {};      // Phase 2: subsurface, anisotropic, sheen, clearcoat...
+			math::Vector4 _extra[7]     = {};      // Phase 2: subsurface, anisotropic, sheen, clearcoat... / [PBR_SKELETAL_TINT_INDEX] は SkeletalMesh の色の重ね
 		};
+
+		/** _extra のうち、SkeletalMesh の色の重ね (SetTintColor) に使う添字 (HLSL の PBRMaterialCB.h と同じ値。スキンのモデルの色設計.md) */
+		static constexpr uint32_t PBR_SKELETAL_TINT_INDEX = 6;
 
 		static_assert(sizeof(PBRMaterialCBData) == sizeof(MaterialCBData),
 		              "PBRMaterialCBData must match MaterialCBData size for GPU upload via memcpy");

@@ -424,6 +424,14 @@ namespace aq
 		}
 
 
+		void AnimationComponent::RequestLoadAll()
+		{
+			for (auto& kv : slots_) {
+				RequestLoad(kv.second);
+			}
+		}
+
+
 		void AnimationComponent::RequestLoad(AnimationSlot& slot)
 		{
 			if (slot.loadRequested || slot.path.empty()) return;
