@@ -1,4 +1,5 @@
 #include "PBRMaterialCB.h"
+#include "SkeletalPattern.h"
 
 // Skeletal mesh 用 PBR G-Buffer パス（スキニング + MRT 書き込み）。
 // GBuffer レイアウトは PBRGBuffer.fx と同一。
@@ -21,6 +22,7 @@ struct PSInput
     float3 T        : TEXCOORD2;
     float3 B        : TEXCOORD3;
     float2 uv       : TEXCOORD4;
+    float3 localPos : TEXCOORD5;   // スキンの前の位置 (流れる模様。SkeletalPattern.h)
 };
 
 struct PSOutput
@@ -85,6 +87,7 @@ PSInput VSMain(VSInput input)
     o.T  = wT;
     o.B  = wB;
     o.uv = input.uv;
+    o.localPos = input.position;
     return o;
 }
 
@@ -107,6 +110,10 @@ PSOutput PSMain(PSInput input)
     PBR_DitherClip(input.svPos.xy);
 
     float3 baseColor = baseColorTex.Sample(samp, input.uv).rgb;
+
+    // 流れる模様 (SkeletalMesh::SetPatternParams / SetPatternOffset)。強さ 0 (既定) で変わらない
+    baseColor = SkPattern_Apply(baseColor, input.localPos,
+                                _extra[PBR_SKELETAL_PATTERN_INDEX], _extra[PBR_SKELETAL_PATTERN_INDEX + 1], _extra[PBR_SKELETAL_PATTERN_INDEX + 2]);
 
     // 色の重ね (SkeletalMesh::SetTintColor)。a = 0 (既定) で変わらない
     const float4 tint = _extra[PBR_SKELETAL_TINT_INDEX];

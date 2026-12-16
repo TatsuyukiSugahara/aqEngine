@@ -1,5 +1,6 @@
 #include "Lighting.fx"
 #include "ShadowSampling.fx"
+#include "SkeletalPattern.h"
 
 // SkinnedVertexData layout: position(float3) normal(float3) uv(float2) tangent(float4)
 //                           boneWeights(float4) boneIndices(uint4)
@@ -21,6 +22,7 @@ struct PSInput
     float3 T        : TEXCOORD2;
     float3 B        : TEXCOORD3;
     float2 uv       : TEXCOORD4;
+    float3 localPos : TEXCOORD5;   // スキンの前の位置 (流れる模様。SkeletalPattern.h)
 };
 
 cbuffer PerDrawCB : register(b0)
@@ -79,6 +81,7 @@ PSInput VSMain(VSInput input)
     o.T  = wT;
     o.B  = wB;
     o.uv = input.uv;
+    o.localPos = input.position;
     return o;
 }
 
@@ -97,7 +100,8 @@ float4 PSMain(PSInput input) : SV_TARGET
         N = normalize(input.N);
     }
 
-    float3 albedo  = albedoSample.rgb;
+    // 流れる模様 (params[4..6]。G-Buffer の PS の _extra[3..5] と CB の同じ位置。スキンのモデルの色設計.md §5.2)
+    float3 albedo  = SkPattern_Apply(albedoSample.rgb, input.localPos, params[4], params[5], params[6]);
     float specMask = HasSpecularMap() ? specularTex.Sample(samp, input.uv).r : 1.0;
 
     float3 emissive = HasEmissiveMap()

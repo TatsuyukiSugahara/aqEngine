@@ -127,6 +127,12 @@ namespace aq
 		/** _extra のうち、SkeletalMesh の色の重ね (SetTintColor) に使う添字 (HLSL の PBRMaterialCB.h と同じ値。スキンのモデルの色設計.md) */
 		static constexpr uint32_t PBR_SKELETAL_TINT_INDEX = 6;
 
+		/** _extra のうち、SkeletalMesh の流れる模様 (SetPatternParams / SetPatternOffset) に使う先頭の添字 ([3..5]。HLSL の PBRMaterialCB.h と同じ値) */
+		static constexpr uint32_t PBR_SKELETAL_PATTERN_INDEX = 3;
+
+		/** 同じ値を forward の MaterialCBData::params で読む先頭の添字 (params は CB の 16 バイト目、_extra は 32 バイト目から始まるので 1 つずれる) */
+		static constexpr uint32_t SKELETAL_PATTERN_FORWARD_PARAM_INDEX = PBR_SKELETAL_PATTERN_INDEX + 1;
+
 		static_assert(sizeof(PBRMaterialCBData) == sizeof(MaterialCBData),
 		              "PBRMaterialCBData must match MaterialCBData size for GPU upload via memcpy");
 	}

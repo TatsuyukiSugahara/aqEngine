@@ -18,6 +18,8 @@
 
 // _extra のうち SkeletalMesh の色の重ね (SetTintColor。rgb = 色、a = 強さ) に使う添字 (Graphics/Lighting.h と同じ値。スキンのモデルの色設計.md)
 #define PBR_SKELETAL_TINT_INDEX    6
+// _extra のうち SkeletalMesh の流れる模様 (SetPatternParams / SetPatternOffset) に使う先頭の添字 ([3..5]。SkeletalPattern.h)
+#define PBR_SKELETAL_PATTERN_INDEX 3
 
 cbuffer PBRMaterialCB : register(b2)
 {

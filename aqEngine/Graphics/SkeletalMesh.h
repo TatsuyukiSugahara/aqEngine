@@ -16,6 +16,19 @@ namespace aq
 	namespace graphics
 	{
 		/**
+		 * スキンのモデルの流れる模様 (立体の水玉) の値 (SkeletalMesh::SetPatternParams。スキンのモデルの色設計.md §5)
+		 */
+		struct SkeletalPatternParams
+		{
+			math::Vector3 color    = math::Vector3(1.0f, 1.0f, 1.0f);   // 模様の色
+			float         strength = 0.0f;    // 強さ [0,1]。0 で模様なし
+			float         cellSize = 0.2f;    // セルの大きさ [m] (0 より大きい)
+			float         radius   = 0.3f;    // セルに対する球の半径の割合 (0, 0.5]
+			float         softness = 0.05f;   // 縁のぼかし (セルの割合) [0, 0.25]
+		};
+
+
+		/**
 		 * スケルタルメッシュ (ボーンによるスキニングあり)
 		 *
 		 * StaticMesh との違い:
@@ -101,6 +114,32 @@ namespace aq
 			 */
 			void SetTintColor(const math::Vector4& rgba) { pbrMaterialCB_._extra[PBR_SKELETAL_TINT_INDEX] = rgba; }
 			const math::Vector4& GetTintColor() const    { return pbrMaterialCB_._extra[PBR_SKELETAL_TINT_INDEX]; }
+
+			/**
+			 * 流れる模様 (立体の水玉) を付ける。スキンの前の位置に置くので、骨で動いても体に貼り付いたまま。
+			 * G-Buffer の PS と forward の PS の両方で重なる。強さ 0 (既定) で模様なし。読み込みの前に呼んでもよい。
+			 * @param params 色・強さ・セルの大きさ・半径・ぼかし (範囲は SkeletalPatternParams のコメント。範囲の外はシェーダの結果が保証されない)
+			 */
+			void SetPatternParams(const SkeletalPatternParams& params)
+			{
+				const math::Vector4 shape(params.radius, params.softness, 0.0f, 0.0f);
+				const math::Vector4 color(params.color.x, params.color.y, params.color.z, params.strength);
+				WritePatternSlot(0, shape);
+				WritePatternSlot(1, color);
+				math::Vector4 flow = pbrMaterialCB_._extra[PBR_SKELETAL_PATTERN_INDEX + 2];
+				flow.w = params.cellSize;
+				WritePatternSlot(2, flow);
+			}
+
+			/**
+			 * 模様の流れの量 [m] (モデル空間) を渡す。呼ぶ側が毎フレーム「流れの速さ × 時間」を足して渡す (エンジンは時計を持たない)。
+			 * offset が +Y へ増えると模様は上へ流れる。
+			 */
+			void SetPatternOffset(const math::Vector3& offset)
+			{
+				const float cellSize = pbrMaterialCB_._extra[PBR_SKELETAL_PATTERN_INDEX + 2].w;
+				WritePatternSlot(2, math::Vector4(offset.x, offset.y, offset.z, cellSize));
+			}
 			void SetMetallicRoughnessTex(res::RefGPUResource r)
 			{
 				SetTexture(rendering::TextureSlot::MetallicRoughness, r);
@@ -140,7 +179,7 @@ namespace aq
 			void                 SetParameter(uint32_t index, const math::Vector4& v)
 			{
 				materialCB_.params[index] = v;
-				if (index < PBR_SKELETAL_TINT_INDEX) pbrMaterialCB_._extra[index] = v;   // [PBR_SKELETAL_TINT_INDEX] は SetTintColor が使う
+				if (index < PBR_SKELETAL_PATTERN_INDEX) pbrMaterialCB_._extra[index] = v;   // [3..5] は模様、[6] は SetTintColor が使う
 			}
 			void ForEachParameter(const std::function<void(uint32_t, math::Vector4&)>& fn)
 			{
@@ -177,6 +216,13 @@ namespace aq
 
 		private:
 			void Initialize(ShaderType shaderType);
+
+			/** 模様の値の 1 つを、G-Buffer の CB (_extra[3 + slot]) と forward の CB (params[4 + slot]) の両方へ書く */
+			void WritePatternSlot(uint32_t slot, const math::Vector4& v)
+			{
+				pbrMaterialCB_._extra[PBR_SKELETAL_PATTERN_INDEX + slot]       = v;
+				materialCB_.params[SKELETAL_PATTERN_FORWARD_PARAM_INDEX + slot] = v;
+			}
 		};
 	}
 }
