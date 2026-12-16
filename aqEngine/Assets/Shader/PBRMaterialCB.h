@@ -16,6 +16,11 @@
 #define PBR_OCCLUDER_FADE          (1u << 6)  // 注目点とカメラの間にあるとき透かす (OccluderFade.h)
 #define PBR_TOON                   (1u << 7)  // 直接光の陰を段に分ける (トゥーン設計.md)
 
+// _extra のうち SkeletalMesh の色の重ね (SetTintColor。rgb = 色、a = 強さ) に使う添字 (Graphics/Lighting.h と同じ値。スキンのモデルの色設計.md)
+#define PBR_SKELETAL_TINT_INDEX    6
+// _extra のうち SkeletalMesh の流れる模様 (SetPatternParams / SetPatternOffset) に使う先頭の添字 ([3..5]。SkeletalPattern.h)
+#define PBR_SKELETAL_PATTERN_INDEX 3
+
 cbuffer PBRMaterialCB : register(b2)
 {
     float  metallic;         // [0,1]: 0=誘電体, 1=金属

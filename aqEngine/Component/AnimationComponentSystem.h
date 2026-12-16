@@ -112,6 +112,15 @@ namespace aq
 			void Stop() { isPlaying_ = false; }
 
 			/**
+			 * 今のクリップの時刻を進めているか。ループしない Play は終わりで false になる。
+			 * クリップの読み込み中は時刻が進まないので true のまま (読み込みに失敗したときも true のまま)。
+			 */
+			bool IsPlaying() const { return isPlaying_; }
+
+			/** 登録したすべてのクリップの読み込みを頼む (最初の再生で読み込みを待って時刻が止まらないように。完了は保証しない) */
+			void RequestLoadAll();
+
+			/**
 			 * レイヤーを流し始める (ループしない 1 回だけ)
 			 *
 			 * maskRootBone の骨とその子孫のローカルの姿勢を、このクリップの姿勢で上書きする。
